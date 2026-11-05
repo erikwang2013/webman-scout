@@ -9,7 +9,6 @@ namespace Erikwang2013\WebmanScout;
 use Algolia\AlgoliaSearch\Algolia;
 use Algolia\AlgoliaSearch\Support\AlgoliaAgent as Algolia4UserAgent;
 use Algolia\AlgoliaSearch\Support\UserAgent as Algolia3UserAgent;
-use Erikwang2013\WebmanScout\Engines\AdvancedElasticsearchEngine;
 use Erikwang2013\WebmanScout\Engines\AdvancedMeilisearchEngine;
 use Erikwang2013\WebmanScout\Engines\AdvancedTypesenseEngine;
 use Erikwang2013\WebmanScout\Engines\AdvancedXunSearchEngine;
@@ -418,21 +417,14 @@ class EngineManager extends Manager
     }
 
     /**
-     * Create an Advanced Elasticsearch engine instance.
+     * Create an Elasticsearch engine instance (the advanced_* alias exists so
+     * advanced_* names work uniformly; Elasticsearch ships no advanced variant).
      *
-     * 与 advanced_meilisearch / advanced_typesense / advanced_xunsearch 一致：
-     * 需要聚合、分面、高亮、向量检索时使用该驱动。
-     *
-     * @return \Erikwang2013\WebmanScout\Engines\AdvancedElasticsearchEngine
+     * @return \Erikwang2013\WebmanScout\Engines\ElasticSearchEngine
      */
     public function createAdvancedElasticsearchDriver()
     {
-        $this->ensureElasticSearchClientIsInstalled();
-
-        return new AdvancedElasticsearchEngine(
-            $this->elasticsearchClient(),
-            scout_config('soft_delete', false)
-        );
+        return $this->createElasticsearchDriver();
     }
 
     /**

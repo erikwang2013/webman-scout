@@ -187,12 +187,6 @@ parameters:
 			path: src/EngineManager.php
 
 		-
-			message: '#^Class Erikwang2013\\WebmanScout\\Engines\\ElasticSearchEngine referenced with incorrect case\: Erikwang2013\\WebmanScout\\Engines\\ElasticsearchEngine\.$#'
-			identifier: class.nameCase
-			count: 1
-			path: src/Engines/AdvancedElasticsearchEngine.php
-
-		-
 			message: '#^Call to an undefined static method Erikwang2013\\WebmanScout\\Support\\Log\:\:error\(\)\.$#'
 			identifier: staticMethod.notFound
 			count: 5

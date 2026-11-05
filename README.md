@@ -409,7 +409,7 @@ All Scout options are read via **`scout_config('key')`**, which respects the res
 
 | Key | Purpose |
 |-----|---------|
-| `driver` | Default engine: `opensearch`, `elasticsearch`, `meilisearch`, `typesense`, `algolia`, `xunsearch`, `database`, `collection`, `null`. Add an `advanced_` prefix where a variant exists (`advanced_opensearch` is an alias of `opensearch`, which already ships the advanced implementation; `advanced_elasticsearch` / `advanced_meilisearch` / `advanced_typesense` / `advanced_xunsearch` unlock aggregations, facets, highlights and vectors) |
+| `driver` | Default engine: `opensearch`, `elasticsearch`, `meilisearch`, `typesense`, `algolia`, `xunsearch`, `database`, `collection`, `null`. Add an `advanced_` prefix where a variant exists (`advanced_opensearch` / `advanced_elasticsearch` are aliases of `opensearch` / `elasticsearch`; `advanced_meilisearch` / `advanced_typesense` / `advanced_xunsearch` unlock aggregations, facets, highlights and vectors) |
 | `prefix` | Index name prefix |
 | `queue` | Enable async indexing (Webman Redis Queue when installed) |
 | `chunk.searchable` / `chunk.unsearchable` | Chunk sizes for bulk import/remove |
@@ -541,7 +541,7 @@ $aggregations = $builder->getAggregations();
 $facets = $builder->getFacets();
 
 // 引擎可以按需切换：advanced_* 驱动解锁聚合 / 分面 / 高亮 / 向量
-$engine = app(\Erikwang2013\WebmanScout\EngineManager::class)->engine('advanced_elasticsearch');
+$engine = app(\Erikwang2013\WebmanScout\EngineManager::class)->engine('advanced_opensearch');
 $engine->updateIndexMappings('products', [
     'properties' => [
         'new_field' => ['type' => 'keyword'],

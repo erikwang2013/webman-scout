@@ -407,7 +407,7 @@ $products = Product::search('手机')->where('status', 1)->paginate(15);
 
 | 配置项 | 说明 |
 |--------|------|
-| `driver` | 默认引擎：`opensearch`、`elasticsearch`、`meilisearch`、`typesense`、`algolia`、`xunsearch`、`database`、`collection`、`null`。有高级变体的引擎可加 `advanced_` 前缀（`advanced_opensearch` 等同于 `opensearch`，后者本来就是高级实现；`advanced_elasticsearch` / `advanced_meilisearch` / `advanced_typesense` / `advanced_xunsearch` 提供聚合、分面、高亮与向量检索） |
+| `driver` | 默认引擎：`opensearch`、`elasticsearch`、`meilisearch`、`typesense`、`algolia`、`xunsearch`、`database`、`collection`、`null`。有高级变体的引擎可加 `advanced_` 前缀（`advanced_opensearch` / `advanced_elasticsearch` 分别等同于 `opensearch` / `elasticsearch`；`advanced_meilisearch` / `advanced_typesense` / `advanced_xunsearch` 提供聚合、分面、高亮与向量检索） |
 | `prefix` | 索引前缀 |
 | `queue` | 是否使用队列同步 |
 | `chunk.searchable` / `chunk.unsearchable` | 批量分块大小 |
@@ -552,7 +552,7 @@ $aggregations = $builder->getAggregations();
 $facets = $builder->getFacets();
 
 // 引擎可按需切换：advanced_* 驱动解锁聚合 / 分面 / 高亮 / 向量
-$engine = app(\Erikwang2013\WebmanScout\EngineManager::class)->engine('advanced_elasticsearch');
+$engine = app(\Erikwang2013\WebmanScout\EngineManager::class)->engine('advanced_opensearch');
 $engine->updateIndexMappings('products', [
     'properties' => [
         'new_field' => ['type' => 'keyword'],

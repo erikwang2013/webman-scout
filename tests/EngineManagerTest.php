@@ -166,8 +166,7 @@ class EngineManagerTest extends TestCase
 
     public function testAdvancedElasticsearchDriverIsResolvable(): void
     {
-        // 之前只有 advanced_meilisearch / advanced_typesense / advanced_xunsearch，
-        // AdvancedElasticsearchEngine 无法通过驱动名拿到
+        // advanced_elasticsearch 是 elasticsearch 的别名
         $this->expectException(ScoutException::class);
         $this->expectExceptionMessage('Please install the ElasticSearch client: elasticsearch/elasticsearch.');
 

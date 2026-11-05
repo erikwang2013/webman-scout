@@ -13,7 +13,6 @@ use Erikwang2013\WebmanScout\Contracts\UpdatesIndexSettings;
 use Erikwang2013\WebmanScout\Jobs\RemoveableScoutCollection;
 use Meilisearch\Client as MeilisearchClient;
 use Meilisearch\Contracts\IndexesQuery;
-use Meilisearch\Endpoints\Indexes;
 use Meilisearch\Exceptions\ApiException;
 use Meilisearch\Meilisearch;
 use Meilisearch\Search\SearchResult;
