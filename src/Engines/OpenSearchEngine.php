@@ -208,7 +208,7 @@ class OpenSearchEngine extends Engine
 
         if (!empty($errors)) {
             Log::error('OpenSearch bulk operation partial errors', [
-                'total_operations' => count($response['items'] ?? []),
+                'total_operations' => count($response['items']),
                 'error_count' => count($errors),
                 'errors' => $errors,
             ]);

@@ -107,7 +107,6 @@ webman-scout/
 │       ├── command.php             # Webman 命令注册
 │       └── ini/                    # XunSearch ini 片段
 ├── tests/                          # PHPUnit 测试：引擎、命令、事件、队列、框架桩
-├── REVIEW_REPORT.md                # 逐轮审查报告：发现、修复与待决策项
 ├── helpers.php                     # app() / event() / config() / base_path() / scout_config() 与容器绑定
 └── docs/
     ├── images/                     # pet.svg + architecture.svg + features.svg + lifecycle.svg
@@ -643,7 +642,6 @@ php webman scout:about      # Laravel 下为 php artisan scout:about
 
 - [Laravel Scout 文档](https://laravel.com/docs/scout)
 - [shopwwi/webman-scout](https://github.com/shopwwi/webman-scout)
-- [审查报告 REVIEW_REPORT.md](../../REVIEW_REPORT.md) —— 逐轮记录发现、修复与待决策项
 
 
 ## 开源不易，欢迎支持 / Support this project
