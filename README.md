@@ -106,7 +106,6 @@ webman-scout/
 │       ├── command.php             # command registration for Webman
 │       └── ini/                    # XunSearch ini snippets
 ├── tests/                          # PHPUnit suite: engines, commands, events, jobs, framework stubs
-├── REVIEW_REPORT.md                # per-round review: findings, fixes, open trade-offs
 ├── helpers.php                     # app() / event() / config() / base_path() / scout_config() + bindings
 └── docs/
     ├── images/                     # pet.svg + architecture.svg + features.svg + lifecycle.svg
@@ -661,7 +660,6 @@ SVG / PNG）**不是开源资产**，版权归作者所有。未经书面许可�
 
 - [Laravel Scout](https://laravel.com/docs/scout)
 - [shopwwi/webman-scout](https://github.com/shopwwi/webman-scout)
-- [Review report / 审查报告](REVIEW_REPORT.md) — findings, fixes and open trade-offs per round
 
 
 ## 开源不易，欢迎支持 / Support this project
