@@ -79,6 +79,14 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
     }
 
     /**
+     * 执行高级搜索（返回统一处理后的结果结构）
+     */
+    public function advancedSearch(AdvancedScoutBuilder $builder): array
+    {
+        return $this->processMeilisearchResults($this->search($builder), $builder);
+    }
+
+    /**
      * 执行搜索（增强版）
      */
     public function search(AdvancedScoutBuilder $builder)
@@ -162,6 +170,10 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
      */
     protected function quoteValue($value)
     {
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+
         return is_string($value) ? '"' . addcslashes($value, '"\\') . '"' : $value;
     }
 
@@ -177,6 +189,8 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
             if (is_array($value)) {
                 $values = array_map([$this, 'quoteValue'], $value);
                 $filters[] = $field . ' IN [' . implode(', ', $values) . ']';
+            } elseif (is_null($value)) {
+                $filters[] = $field . ' IS NULL';
             } else {
                 $filters[] = $field . ' = ' . $this->quoteValue($value);
             }
@@ -231,7 +245,7 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
             '>=' => sprintf('%s >= %s', $field, $this->quoteValue($value)),
             '<' => sprintf('%s < %s', $field, $this->quoteValue($value)),
             '<=' => sprintf('%s <= %s', $field, $this->quoteValue($value)),
-            '!=' => sprintf('%s != %s', $field, $this->quoteValue($value)),
+            '!=' => is_null($value) ? $field . ' IS NOT NULL' : sprintf('%s != %s', $field, $this->quoteValue($value)),
             'geo_radius' => sprintf(
                 '_geoRadius(%s, %s, %s)',
                 $value['lat'],
@@ -266,7 +280,7 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
             'not_null' => $field . ' IS NOT NULL',
             'empty' => $field . ' IS EMPTY',
             'not_empty' => $field . ' IS NOT EMPTY',
-            default => $field . ' = ' . $this->quoteValue($value),
+            default => is_null($value) ? $field . ' IS NULL' : $field . ' = ' . $this->quoteValue($value),
         };
     }
 

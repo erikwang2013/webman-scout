@@ -171,7 +171,9 @@ class NativePhpTest extends TestCase
     {
         $manager = new EngineManager(Container::getInstance());
         $resolve = new \ReflectionMethod($manager, 'resolvePath');
-        $resolve->setAccessible(true);
+        if (PHP_VERSION_ID < 80100) {
+            $resolve->setAccessible(true);
+        }
 
         $this->assertSame('/etc/certs/x.pem', $resolve->invoke($manager, '/etc/certs/x.pem'));
         $this->assertSame('C:\\certs\\x.pem', $resolve->invoke($manager, 'C:\\certs\\x.pem'));

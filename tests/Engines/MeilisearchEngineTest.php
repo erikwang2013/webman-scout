@@ -22,7 +22,7 @@ class MeilisearchEngineTest extends TestCase
         return new MeilisearchEngine($client ?? Mockery::mock(MeilisearchClient::class), $softDelete);
     }
 
-    protected function rawResults(array $hits, int $totalHits = null): array
+    protected function rawResults(array $hits, ?int $totalHits = null): array
     {
         return ['hits' => $hits, 'totalHits' => $totalHits ?? count($hits)];
     }

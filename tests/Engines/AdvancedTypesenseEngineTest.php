@@ -302,6 +302,29 @@ class AdvancedTypesenseEngineTest extends TestCase
         $this->assertSame(['title' => '<mark>x</mark>'], $processed['hits'][0]['_highlight']);
     }
 
+    public function testAdvancedSearchProcessesResultsAndAppliesProcessorsOnce(): void
+    {
+        $client = Mockery::mock(TypesenseClient::class);
+        $this->mockSearch($client, [
+            'found' => 1,
+            'hits' => [['document' => ['id' => 5, 'title' => 'x'], 'text_match' => 42]],
+        ]);
+
+        $calls = 0;
+        $builder = (new Builder(new Post, 'php'))->addResultProcessor(function ($results) use (&$calls) {
+            $calls++;
+            $results['total'] += 100;
+
+            return $results;
+        });
+
+        $result = $this->exposedEngine($client)->advancedSearch($builder);
+
+        $this->assertSame(101, $result['total']);
+        $this->assertSame(5, $result['hits'][0]['_id']);
+        $this->assertSame(1, $calls);
+    }
+
     public function testExtractGeoSearchSupportsPolygon(): void
     {
         $engine = $this->exposedEngine();

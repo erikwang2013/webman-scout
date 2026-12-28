@@ -778,12 +778,8 @@ class Builder
 
         // 检查引擎是否支持高级搜索
         if (method_exists($engine, 'advancedSearch')) {
+            // 引擎的 advancedSearch 已应用结果处理器，这里不再重复应用
             $results = $this->applyAfterRawSearchCallback($engine->advancedSearch($this));
-
-            // 应用结果处理器
-            foreach ($this->resultProcessors as $processor) {
-                $results = $processor($results);
-            }
 
             return $this->mapResults($results);
         }

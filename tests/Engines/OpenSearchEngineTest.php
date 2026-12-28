@@ -43,7 +43,7 @@ class OpenSearchEngineTest extends TestCase
         return $indices;
     }
 
-    protected function rawHits(array $ids, int $total = null): array
+    protected function rawHits(array $ids, ?int $total = null): array
     {
         return [
             'hits' => [
@@ -113,18 +113,15 @@ class OpenSearchEngineTest extends TestCase
         $counts = [];
         $client->shouldReceive('bulk')->twice()->with(Mockery::on(function ($params) use (&$counts) {
             $counts[] = count($params['body']);
-            // Note: OpenSearchEngine does NOT merge scoutMetadata (__soft_deleted)
-            // into the bulk doc — asserted here by the absence of that key (src bug).
-            $this->assertArrayNotHasKey('__soft_deleted', $params['body'][1]);
+            $this->assertSame(1, $params['body'][1]['__soft_deleted']);
 
             return true;
         }))->andReturn(['errors' => false]);
 
         $models = [];
         for ($i = 1; $i <= 1500; $i++) {
-            $model = Mockery::mock(PostSoft::class)->makePartial();
-            $model->shouldReceive('trashed')->andReturn(true);
-            $model->setRawAttributes(['id' => $i]);
+            $model = new PostSoft;
+            $model->setRawAttributes(['id' => $i, 'deleted_at' => '2026-01-01']);
             $models[] = $model;
         }
 

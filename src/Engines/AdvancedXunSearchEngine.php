@@ -37,22 +37,28 @@ class AdvancedXunSearchEngine extends XunSearchEngine
         
         if ($cacheEnabled && $cached = $this->getAdvancedSearchCache($cacheKey)) {
             Log::debug('Advanced XunSearch cache hit', ['key' => $cacheKey]);
-            return $cached;
+            return $this->applyResultProcessors($cached, $builder);
         }
 
         $result = $this->performAdvancedSearch($builder);
-        
-        // 应用结果处理器
-        if (method_exists($builder, 'getResultProcessors')) {
-            $processors = $builder->getResultProcessors();
-            foreach ($processors as $processor) {
-                $result = $processor($result);
-            }
-        }
 
-        // 缓存结果
+        // 缓存未处理的结果，结果处理器在缓存读取后再应用
         if ($cacheEnabled && $cacheTtl > 0) {
             $this->setAdvancedSearchCache($cacheKey, $result, $cacheTtl);
+        }
+
+        return $this->applyResultProcessors($result, $builder);
+    }
+
+    /**
+     * 应用结果处理器
+     */
+    protected function applyResultProcessors(array $result, AdvancedScoutBuilder $builder): array
+    {
+        if (method_exists($builder, 'getResultProcessors')) {
+            foreach ($builder->getResultProcessors() as $processor) {
+                $result = $processor($result);
+            }
         }
 
         return $result;
@@ -600,6 +606,8 @@ class AdvancedXunSearchEngine extends XunSearchEngine
             'index' => $builder->index ?: $builder->model->searchableAs(),
             'query' => $builder->query,
             'wheres' => $builder->wheres,
+            'where_ins' => $builder->whereIns,
+            'where_not_ins' => $builder->whereNotIns,
             'limit' => $builder->limit,
             'offset' => $builder->offset,
             'options' => $builder->options,
@@ -687,36 +695,6 @@ class AdvancedXunSearchEngine extends XunSearchEngine
         $this->applyWheres($search, $builder);
         
         return $this->buildFacets($search, $builder->getFacetConfig());
-    }
-
-    /**
-     * 应用 where 条件
-     */
-    protected function applyWheres(\XSSearch $search, $builder): void
-    {
-        // 处理基本 where 条件
-        foreach ($builder->wheres as $field => $value) {
-            if (is_array($value)) {
-                // 数组条件：范围查询
-                if (count($value) === 2 && isset($value[0], $value[1])) {
-                    $search->addRange($field, $value[0], $value[1]);
-                }
-            } else {
-                // 精确匹配：添加到查询字符串
-                $currentQuery = $search->getQuery();
-                $search->setQuery($currentQuery . ' ' . sprintf('%s:"%s"', $field, addcslashes((string) $value, '"\\')));
-            }
-        }
-
-        // 处理 whereIn 条件
-        foreach ($builder->whereIns as $field => $values) {
-            $this->applyInCondition($search, $field, $values);
-        }
-
-        // 处理 whereNotIn 条件
-        foreach ($builder->whereNotIns as $field => $values) {
-            $this->applyNotInCondition($search, $field, $values);
-        }
     }
 
     /**

@@ -68,6 +68,8 @@ class XunSearchEngine extends Engine
                 continue;
             }
 
+            $searchableData = array_merge($searchableData, method_exists($model, 'scoutMetadata') ? $model->scoutMetadata() : []);
+
             $doc = new \XSDocument();
             
             // 确保包含主键
@@ -246,7 +248,7 @@ class XunSearchEngine extends Engine
             if (is_array($value)) {
                 // 数组条件：范围查询
                 if (count($value) === 2 && isset($value[0], $value[1])) {
-                    $search->addRange($field, $value[0], $value[1]);
+                    $search->addRange($field, $this->escapeRangeValue($value[0]), $this->escapeRangeValue($value[1]));
                 } else {
                     // IN 查询：XunSearch 不支持 IN，需要特殊处理
                     $this->applyInCondition($search, $field, $value);

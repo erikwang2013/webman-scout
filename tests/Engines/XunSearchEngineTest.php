@@ -7,6 +7,7 @@ require_once __DIR__.'/../ClientStubs.php';
 use Erikwang2013\WebmanScout\Builder;
 use Erikwang2013\WebmanScout\Engines\XunSearchEngine;
 use Erikwang2013\WebmanScout\Tests\Fixtures\Post;
+use Erikwang2013\WebmanScout\Tests\Fixtures\PostSoft;
 use Erikwang2013\WebmanScout\Tests\TestCase;
 use Erikwang2013\WebmanScout\XunSearchClient;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -66,6 +67,24 @@ class XunSearchEngineTest extends TestCase
             new Post(['id' => 1, 'title' => 'One', 'body' => 'a', 'status' => 0]),
             new Post(['id' => 2, 'title' => 'Two', 'body' => 'b', 'status' => 0]),
         ]));
+    }
+
+    public function testUpdateMergesSoftDeleteMetadata(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class);
+        [, $index] = $this->mockXs($client);
+        $index->shouldReceive('update')->once()->with(Mockery::on(function ($docs) {
+            $this->assertSame(1, $docs[0]->getFields()['__soft_deleted']);
+            $this->assertSame('Gone', $docs[0]->getFields()['title']);
+
+            return true;
+        }));
+        $index->shouldReceive('flushIndex')->once();
+
+        $model = new PostSoft;
+        $model->setRawAttributes(['id' => 1, 'title' => 'Gone', 'body' => 'x', 'deleted_at' => '2026-01-01']);
+
+        $this->makeEngine($client, true)->update(new EloquentCollection([$model]));
     }
 
     public function testUpdateSkipsEmptySearchableArraysAndEmptyCollections(): void
@@ -192,6 +211,33 @@ class XunSearchEngineTest extends TestCase
         $this->assertSame(90, $results['hits'][0]['percent']);
         $this->assertSame(['php'], $results['hits'][0]['terms']);
         $this->assertTrue($results['hits'][0]['matched']);
+    }
+
+    public function testSearchEscapesRangeValuesAndSkipsInvalidFields(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class);
+        [, , $search] = $this->mockXs($client);
+
+        $queries = [];
+        $search->shouldReceive('getQuery')->andReturn('');
+        $search->shouldReceive('setQuery')->andReturnUsing(function ($q) use (&$queries) {
+            $queries[] = $q;
+        });
+        $search->shouldReceive('setFuzzy')->with(true);
+        $search->shouldReceive('setLimit')->with(20, 0)->andReturn($search);
+        $search->shouldReceive('search')->once()->andReturn([]);
+        $search->shouldReceive('getLastCount')->andReturn(0);
+        $search->shouldReceive('getLastTime')->andReturn(0.0);
+        $search->shouldReceive('getLastCost')->andReturn(0);
+        $search->shouldReceive('addRange')->once()->with('views', '10', '20\] OR secret:\[* TO *');
+
+        $builder = (new Builder(new Post, ''))
+            ->where('views', [10, '20] OR secret:[* TO *'])
+            ->where('bad field', 'x');
+
+        $this->makeEngine($client)->search($builder);
+
+        $this->assertSame([''], $queries);
     }
 
     public function testPaginateAddsPaginationMetadata(): void

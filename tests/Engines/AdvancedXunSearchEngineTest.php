@@ -15,6 +15,8 @@ use Mockery;
 
 class AdvancedXunSearchEngineTest extends TestCase
 {
+    protected $cacheStore;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -122,6 +124,89 @@ class AdvancedXunSearchEngineTest extends TestCase
         $results = $this->makeEngine($client)->advancedSearch($builder);
 
         $this->assertTrue($results['processed']);
+    }
+
+    public function testAdvancedSearchCacheKeyIncludesWhereInAndWhereNotIn(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class);
+        [, $search] = $this->mockXs($client);
+        $this->mockSearchExpectations($search, [], 1);
+
+        $keys = [];
+        $this->cacheStore->shouldReceive('get')->times(3)->andReturnUsing(function ($key) use (&$keys) {
+            $keys[] = $key;
+
+            return null;
+        });
+        $this->cacheStore->shouldReceive('put')->times(3);
+
+        $engine = $this->makeEngine($client);
+        $engine->advancedSearch((new Builder(new Post, 'php'))->whereIn('id', [1]));
+        $engine->advancedSearch((new Builder(new Post, 'php'))->whereIn('id', [2]));
+        $engine->advancedSearch((new Builder(new Post, 'php'))->whereNotIn('tag', ['a']));
+
+        $this->assertCount(3, array_unique($keys));
+    }
+
+    public function testAdvancedSearchCachesRawResultsAndAppliesProcessorOncePerCall(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class);
+        [, $search] = $this->mockXs($client);
+        $this->mockSearchExpectations($search, [], 7);
+
+        $cached = null;
+        $this->cacheStore->shouldReceive('get')->twice()->andReturnUsing(function () use (&$cached) {
+            return $cached;
+        });
+        $this->cacheStore->shouldReceive('put')->once()->andReturnUsing(function ($key, $data) use (&$cached) {
+            $cached = $data;
+        });
+
+        $calls = 0;
+        $builder = (new Builder(new Post, 'php'))->addResultProcessor(function ($results) use (&$calls) {
+            $calls++;
+            $results['total']++;
+
+            return $results;
+        });
+        $builder->options['cache_ttl'] = 60;
+
+        $engine = $this->makeEngine($client);
+        $first = $engine->advancedSearch($builder);
+        $second = $engine->advancedSearch($builder);
+
+        $this->assertSame(8, $first['total']);
+        $this->assertSame(8, $second['total']);
+        $this->assertSame(2, $calls);
+        $this->assertSame(7, $cached['total'], 'cache stores results before processors are applied');
+    }
+
+    public function testFacetsApplyWheresWithFieldValidationAndRangeEscaping(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class);
+        [, $search] = $this->mockXs($client);
+
+        $queries = [];
+        $search->shouldReceive('getQuery')->andReturn('');
+        $search->shouldReceive('setQuery')->andReturnUsing(function ($q) use (&$queries) {
+            $queries[] = $q;
+        });
+        $search->shouldReceive('addRange')->once()->with('views', '10', '20\] TO *');
+        $search->shouldReceive('getFacets')->with('category', 10)->once()->andReturn(['php' => 2]);
+
+        $builder = (new Builder(new Post, 'php'))
+            ->facet('category')
+            ->where('views', [10, '20] TO *'])
+            ->where('status', 1)
+            ->whereIn('bad field', [1])
+            ->where('bad field', 'inject');
+
+        $result = $this->makeEngine($client)->getFacets($builder);
+
+        $this->assertSame(['category' => ['php' => 2]], $result);
+        $this->assertSame('php', $queries[0]);
+        $this->assertStringContainsString('status:"1"', $queries[1]);
+        $this->assertStringNotContainsString('bad field', implode(' ', $queries));
     }
 
     public function testBuildAdvancedQueryScopesFieldsAndWheres(): void

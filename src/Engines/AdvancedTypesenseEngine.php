@@ -44,6 +44,16 @@ class AdvancedTypesenseEngine extends TypesenseEngine
     }
 
     /**
+     * 执行高级搜索（返回统一处理后的结果结构）
+     */
+    public function advancedSearch(AdvancedScoutBuilder $builder): array
+    {
+        $result = $this->search($builder);
+
+        return is_array($result) ? $this->processTypesenseResults($result, $builder) : $result;
+    }
+
+    /**
      * 执行搜索（增强版：走完整高级参数）
      */
     public function search(AdvancedScoutBuilder $builder)

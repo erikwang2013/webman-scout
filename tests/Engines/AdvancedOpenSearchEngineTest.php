@@ -200,6 +200,53 @@ class AdvancedOpenSearchEngineTest extends TestCase
         $this->assertTrue($callbackRan);
     }
 
+    public function testVectorSearchPreservesFiltersWithAndWithoutKeyword(): void
+    {
+        $engine = $this->exposedEngine();
+
+        $filterOnly = (new Builder(new Post, ''))
+            ->where('status', 1)
+            ->whereIn('tag', ['a'])
+            ->vectorSearch([0.1], 'embedding');
+        $query = $engine->buildAdvancedSearchParamsPub($filterOnly)['body']['query'];
+
+        $this->assertSame([['term' => ['status' => 1]], ['terms' => ['tag' => ['a']]]], $query['bool']['filter']);
+        $this->assertSame('knn', array_key_first($query['bool']['must'][0]));
+        $this->assertSame([0.1], $query['bool']['must'][0]['knn']['embedding']['vector']);
+
+        $hybrid = (new Builder(new Post, 'php'))
+            ->where('status', 1)
+            ->vectorSearch([0.1], 'embedding');
+        $query = $engine->buildAdvancedSearchParamsPub($hybrid)['body']['query'];
+
+        $this->assertSame([['term' => ['status' => 1]]], $query['bool']['filter']);
+        $this->assertSame(1, $query['bool']['minimum_should_match']);
+        $this->assertSame('knn', array_key_first($query['bool']['should'][0]));
+        $innerBool = $query['bool']['should'][1]['bool'];
+        $this->assertSame('php', $innerBool['must'][0]['multi_match']['query']);
+        $this->assertArrayNotHasKey('filter', $innerBool);
+    }
+
+    public function testAdvancedSearchAppliesResultProcessorsOnCallbackResult(): void
+    {
+        $client = Mockery::mock(OpenSearchClient::class);
+        $client->shouldNotReceive('search');
+
+        $calls = 0;
+        $builder = (new Builder(new Post, 'php'))->addResultProcessor(function ($results) use (&$calls) {
+            $calls++;
+            $results['total']++;
+
+            return $results;
+        });
+        $builder->callback = fn () => ['hits' => [], 'total' => 1];
+
+        $result = $this->exposedEngine($client)->advancedSearch($builder);
+
+        $this->assertSame(2, $result['total']);
+        $this->assertSame(1, $calls);
+    }
+
     public function testBuildAdvancedQueryEmptyAndCoercedWheres(): void
     {
         $engine = $this->exposedEngine();
