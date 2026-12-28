@@ -66,6 +66,18 @@ class AdvancedTypesenseEngine extends TypesenseEngine
     }
 
     /**
+     * 父类大结果集分页回退路径会调用此方法，需保留高级筛选/排序参数
+     */
+    public function buildSearchParameters(AdvancedScoutBuilder $builder, int $page, ?int $perPage): array
+    {
+        $params = $this->buildTypesenseSearchParams($builder);
+        $params['per_page'] = (int) max(1, $perPage ?? $params['per_page']);
+        $params['page'] = max(1, $page);
+
+        return $params;
+    }
+
+    /**
      * 分页搜索（增强版）
      */
     public function paginate(AdvancedScoutBuilder $builder, $perPage, $page)

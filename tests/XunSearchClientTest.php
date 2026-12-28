@@ -37,6 +37,20 @@ class XunSearchClientTest extends TestCase
         $client->task('nonexistent');
     }
 
+    public function testTaskRejectsPathTraversalProjectNames(): void
+    {
+        $client = new XunSearchClient;
+
+        foreach (['../demo', 'a/b', '..\\demo', "demo\0"] as $name) {
+            try {
+                $client->task($name);
+                $this->fail('Expected ScoutException for project name ' . $name);
+            } catch (ScoutException $e) {
+                $this->assertStringContainsString('Invalid XunSearch project name', $e->getMessage());
+            }
+        }
+    }
+
     public function testRefreshIsAliasOfTask(): void
     {
         $client = new XunSearchClient;
