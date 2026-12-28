@@ -240,6 +240,28 @@ class AdvancedMeilisearchEngineTest extends TestCase
         $this->assertSame(['category' => ['a' => 2]], $result['facets']);
     }
 
+    public function testProcessResultsUsesTheModelScoutKeyName(): void
+    {
+        $engine = $this->exposedEngine();
+        $model = new class extends Post {
+            public function getScoutKeyName(): string
+            {
+                return 'post_id';
+            }
+        };
+
+        $result = $engine->processMeilisearchResultsPub([
+            'hits' => [
+                ['post_id' => 9, 'title' => 'x', '_rankingScore' => 0.5],
+            ],
+            'totalHits' => 1,
+        ], new Builder($model, ''));
+
+        $this->assertSame(9, $result['hits'][0]['_id']);
+        $this->assertArrayNotHasKey('post_id', $result['hits'][0]);
+        $this->assertSame(0.5, $result['hits'][0]['_score']);
+    }
+
     public function testProcessResultsAppliesResultProcessors(): void
     {
         $engine = $this->exposedEngine();

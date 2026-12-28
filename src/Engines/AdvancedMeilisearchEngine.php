@@ -359,13 +359,17 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
      */
     protected function processMeilisearchResults(array $result, AdvancedScoutBuilder $builder): array
     {
+        $scoutKey = method_exists($builder->model, 'getScoutKeyName')
+            ? $builder->model->getScoutKeyName()
+            : $builder->model->getKeyName();
+
         $processedResults = [
-            'hits' => array_map(function ($hit) {
+            'hits' => array_map(function ($hit) use ($scoutKey) {
                 $document = $hit;
 
-                // 提取 ID
-                $document['_id'] = $document['id'] ?? null;
-                unset($document['id']);
+                // 提取 ID（文档主键字段可能是自定义 scout key，不一定是 id）
+                $document['_id'] = $document[$scoutKey] ?? $document['id'] ?? null;
+                unset($document[$scoutKey], $document['id']);
 
                 // 添加得分
                 $document['_score'] = $hit['_rankingScore'] ?? 0.0;

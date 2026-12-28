@@ -124,6 +124,43 @@ class AdvancedTypesenseEngineTest extends TestCase
         $this->assertSame(300, $results['found']);
     }
 
+    public function testLargeLimitFallbackKeepsAdvancedFiltersAndSorts(): void
+    {
+        $client = Mockery::mock(TypesenseClient::class);
+        $collection = Mockery::mock(TypesenseCollection::class);
+        $documents = Mockery::mock(Documents::class);
+        $collection->shouldReceive('getDocuments')->andReturn($documents);
+        $captured = [];
+        $documents->shouldReceive('search')->twice()->with(Mockery::on(function ($params) use (&$captured) {
+            $captured[] = $params;
+
+            return true;
+        }))->andReturn(
+            ['found' => 300, 'hits' => array_fill(0, 250, ['document' => ['id' => 1]])],
+            ['found' => 300, 'hits' => array_fill(0, 50, ['document' => ['id' => 2]])]
+        );
+
+        $collections = new FakeTypesenseCollections;
+        $collections->collections['posts'] = $collection;
+        $client->shouldReceive('getCollections')->andReturn($collections);
+
+        $builder = (new Builder(new Post, 'php'))
+            ->whereAdvanced('status', '>=', 2)
+            ->orderByGeoDistance('location', 10, 20)
+            ->take(300);
+
+        $this->exposedEngine($client)->search($builder);
+
+        $this->assertCount(2, $captured);
+        foreach ($captured as $params) {
+            $this->assertSame('status:>=2', $params['filter_by']);
+            $this->assertSame('location(10,20):asc', $params['sort_by']);
+            $this->assertSame(250, $params['per_page']);
+        }
+        $this->assertSame(1, $captured[0]['page']);
+        $this->assertSame(2, $captured[1]['page']);
+    }
+
     public function testPaginateOverridesPageAndPerPage(): void
     {
         $client = Mockery::mock(TypesenseClient::class);

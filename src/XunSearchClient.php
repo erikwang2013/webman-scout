@@ -52,6 +52,10 @@ class XunSearchClient
 
     protected function resolveIni(string $name): string
     {
+        if ($name === '' || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]*$/', $name) !== 1 || str_contains($name, '..')) {
+            throw new ScoutException(sprintf('Invalid XunSearch project name [%s].', $name));
+        }
+
         if ($this->configPath !== '' && is_file($ini = $this->configPath . '/' . $name . '.ini')) {
             return $ini;
         }
