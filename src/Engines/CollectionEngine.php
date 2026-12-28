@@ -54,11 +54,12 @@ class CollectionEngine extends Engine
      */
     public function search(Builder $builder)
     {
-        $models = $this->searchModels($builder)->take($builder->limit);
+        $models = $this->searchModels($builder);
+        $total = count($models);
 
         return [
-            'results' => $models->all(),
-            'total' => count($models),
+            'results' => $models->take($builder->limit)->all(),
+            'total' => $total,
         ];
     }
 

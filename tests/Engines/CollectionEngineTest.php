@@ -87,6 +87,7 @@ class CollectionEngineTest extends TestCase
         $results = $this->engine->search($this->makeBuilder()->take(2));
 
         $this->assertCount(2, $results['results']);
+        $this->assertSame(4, $results['total']);
         $this->assertSame([4, 3], collect($results['results'])->pluck('id')->all());
     }
 

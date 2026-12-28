@@ -21,7 +21,7 @@ class ElasticSearchEngineTest extends TestCase
         return new ElasticSearchEngine($client ?? Mockery::mock(ElasticClient::class), $softDelete);
     }
 
-    protected function rawHits(array $ids, int $total = null): array
+    protected function rawHits(array $ids, ?int $total = null): array
     {
         return [
             'hits' => [
@@ -300,16 +300,15 @@ class ElasticSearchEngineTest extends TestCase
         $client = Mockery::mock(ElasticClient::class);
         $client->shouldReceive('bulk')->once()->with(Mockery::on(function ($params) {
             $this->assertSame(2, count($params['body'])); // update meta + doc
-            $this->assertArrayNotHasKey('__soft_deleted', $params['body'][1]['doc']);
+            $this->assertSame(1, $params['body'][1]['doc']['__soft_deleted']);
+            $this->assertSame('x', $params['body'][1]['doc']['title']);
 
             return true;
         }));
 
-        $this->makeEngine($client, true)->update(new EloquentCollection([
-            new PostSoft(['id' => 1, 'title' => 'x', 'body' => 'y']),
-        ]));
+        $model = new PostSoft(['id' => 1, 'title' => 'x', 'body' => 'y']);
+        $model->setRawAttributes(['id' => 1, 'title' => 'x', 'body' => 'y', 'deleted_at' => '2026-01-01']);
 
-        // Note: ElasticSearchEngine does not merge scoutMetadata (__soft_deleted)
-        // into the bulk doc — asserted here by the absence of that key.
+        $this->makeEngine($client, true)->update(new EloquentCollection([$model]));
     }
 }

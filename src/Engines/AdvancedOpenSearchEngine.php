@@ -22,7 +22,12 @@ class AdvancedOpenSearchEngine extends OpenSearchEngine
         $params = $this->buildAdvancedSearchParams($builder);
 
         if ($builder->callback) {
-            return call_user_func($builder->callback, $this->opensearch, $builder, $params);
+            $result = call_user_func($builder->callback, $this->opensearch, $builder, $params);
+            foreach ($builder->getResultProcessors() as $processor) {
+                $result = $processor($result);
+            }
+
+            return $result;
         }
 
         $result = $this->opensearch->search($params);
@@ -388,17 +393,28 @@ class AdvancedOpenSearchEngine extends OpenSearchEngine
             $knnQuery['knn'][$field]['filter'] = $options['filter'];
         }
 
-        // 混合搜索：结合向量搜索和关键词搜索
-        if ($params['body']['query']['bool']['must'] ?? false) {
-            $params['body']['query'] = [
-                'bool' => [
-                    'should' => [
-                        $knnQuery,
-                        $params['body']['query'],
-                    ],
-                    'minimum_should_match' => 1,
+        $query = $params['body']['query'];
+        $bool = $query['bool'] ?? [];
+        $filters = $bool['filter'] ?? null;
+
+        // 混合搜索：结合向量搜索和关键词搜索；filter 提升到顶层，约束两个分支
+        if (! empty($bool['must'])) {
+            unset($bool['filter']);
+            $combined = [
+                'should' => [
+                    $knnQuery,
+                    ['bool' => $bool],
                 ],
+                'minimum_should_match' => 1,
             ];
+            if ($filters) {
+                $combined['filter'] = $filters;
+            }
+            $params['body']['query'] = ['bool' => $combined];
+        } elseif (isset($bool['filter']) || isset($bool['must_not']) || isset($bool['should'])) {
+            // 无关键词但有过滤条件：保留过滤条件的同时执行 KNN
+            $bool['must'][] = $knnQuery;
+            $params['body']['query'] = ['bool' => $bool];
         } else {
             $params['body']['query'] = $knnQuery;
         }

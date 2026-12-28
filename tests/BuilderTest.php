@@ -297,23 +297,30 @@ class BuilderTest extends TestCase
         $this->assertSame(['title' => ['<em>x</em>']], $attributes['_highlight']);
     }
 
-    public function testGetAppliesResultProcessorsInAdvancedMode(): void
+    public function testGetAppliesResultProcessorsOnceInAdvancedMode(): void
     {
         $this->engine = Mockery::mock(\Erikwang2013\WebmanScout\Engines\AdvancedXunSearchEngine::class);
-        $this->engine->shouldReceive('advancedSearch')->once()->andReturn(['hits' => []]);
+        $this->engine->shouldReceive('advancedSearch')->once()->andReturnUsing(function (Builder $builder) {
+            $results = ['hits' => []];
+            foreach ($builder->getResultProcessors() as $processor) {
+                $results = $processor($results);
+            }
+
+            return $results;
+        });
 
         $model = $this->baseModelMock();
         $model->shouldReceive('getScoutModelsByIds')->never();
         $builder = new Builder($model, 'foo');
-        $called = false;
-        $builder->addResultProcessor(function ($results) use (&$called) {
-            $called = true;
+        $calls = 0;
+        $builder->addResultProcessor(function ($results) use (&$calls) {
+            $calls++;
 
             return $results;
         });
 
         $builder->get();
-        $this->assertTrue($called);
+        $this->assertSame(1, $calls, 'processors are applied by the engine, not again by Builder::get()');
     }
 
     public function testRawDelegatesToAdvancedSearchOrSearch(): void

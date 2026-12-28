@@ -131,6 +131,9 @@ class AdvancedMeilisearchEngineTest extends TestCase
 
         $builder = (new Builder(new Post, ''))
             ->where('status', 1)
+            ->where('active', true)
+            ->where('deleted', false)
+            ->where('note', null)
             ->whereIn('id', [1, 2])
             ->whereNotIn('tag', ['a'])
             ->where('title', 'say "hi"')
@@ -140,7 +143,7 @@ class AdvancedMeilisearchEngineTest extends TestCase
         $filter = $engine->buildFiltersPub($builder);
 
         $this->assertSame(
-            'status = 1 AND title = "say \"hi\"" AND price >= 10 AND price <= 20 AND name STARTS WITH "jo" AND id IN [1, 2] AND tag NOT IN ["a"]',
+            'status = 1 AND active = true AND deleted = false AND note IS NULL AND title = "say \"hi\"" AND price >= 10 AND price <= 20 AND name STARTS WITH "jo" AND id IN [1, 2] AND tag NOT IN ["a"]',
             $filter
         );
     }
@@ -155,6 +158,9 @@ class AdvancedMeilisearchEngineTest extends TestCase
             [['field' => 'a', 'operator' => '<', 'value' => 5], 'a < 5'],
             [['field' => 'a', 'operator' => '<=', 'value' => 5], 'a <= 5'],
             [['field' => 'a', 'operator' => '!=', 'value' => 'x'], 'a != "x"'],
+            [['field' => 'a', 'operator' => '!=', 'value' => null], 'a IS NOT NULL'],
+            [['field' => 'a', 'operator' => 'in', 'value' => [true, false, 1]], 'a IN [true, false, 1]'],
+            [['field' => 'a', 'operator' => 'unknown', 'value' => true], 'a = true'],
             [['field' => 'a', 'operator' => 'geo_radius', 'value' => ['lat' => 1, 'lng' => 2, 'radius' => 3]], '_geoRadius(1, 2, 3)'],
             [['field' => 'a', 'operator' => 'exists', 'value' => null], 'a EXISTS'],
             [['field' => 'a', 'operator' => 'missing', 'value' => null], 'a NOT EXISTS'],
@@ -248,6 +254,31 @@ class AdvancedMeilisearchEngineTest extends TestCase
         $processed = $engine->processMeilisearchResultsPub(['hits' => [], 'totalHits' => 1], $builder);
 
         $this->assertSame(101, $processed['total']);
+    }
+
+    public function testAdvancedSearchProcessesResultsAndAppliesProcessorsOnce(): void
+    {
+        $client = Mockery::mock(MeilisearchClient::class);
+        $index = Mockery::mock(Indexes::class);
+        $client->shouldReceive('index')->with('posts')->andReturn($index);
+        $index->shouldReceive('rawSearch')->once()->with('php', Mockery::any())->andReturn([
+            'hits' => [['id' => 7, '_rankingScore' => 0.8]],
+            'totalHits' => 1,
+        ]);
+
+        $calls = 0;
+        $builder = (new Builder(new Post, 'php'))->addResultProcessor(function ($results) use (&$calls) {
+            $calls++;
+            $results['total'] += 100;
+
+            return $results;
+        });
+
+        $result = $this->exposedEngine($client)->advancedSearch($builder);
+
+        $this->assertSame(101, $result['total']);
+        $this->assertSame(7, $result['hits'][0]['_id']);
+        $this->assertSame(1, $calls);
     }
 
     public function testGetAggregationsReturnsFacetDistribution(): void

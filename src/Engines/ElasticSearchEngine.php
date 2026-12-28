@@ -114,6 +114,7 @@ class ElasticSearchEngine extends Engine
             if (empty($searchableData = $model->toSearchableArray())) {
                 return;
             }
+            $searchableData = array_merge($searchableData, method_exists($model, 'scoutMetadata') ? $model->scoutMetadata() : []);
             $params['body'][] = [
                 'update' => [
                     '_id' => $model->getScoutKey(),

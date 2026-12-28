@@ -86,6 +86,7 @@ class OpenSearchEngine extends Engine
                         continue 2;
                     }
 
+                    $data = array_merge($data, $model->scoutMetadata());
                     $data = $this->sanitizeDocumentForBulk($data);
                     if ($data === [] || $data === null) {
                         continue 2;
