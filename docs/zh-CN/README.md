@@ -620,7 +620,7 @@ php webman scout:about      # Laravel 下为 php artisan scout:about
   \    \__/    /       |
    \__________/
 
-  Scout · webman-scout v2.1.3  sniff out your data · 嗅出你的数据
+  Scout · webman-scout v2.3.4  sniff out your data · 嗅出你的数据
 
   config root 配置根        plugin.erikwang2013.webman-scout.app
   driver 引擎               opensearch
