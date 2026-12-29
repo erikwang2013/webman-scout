@@ -132,7 +132,7 @@ Where to start when changing something:
 
 Three layers do the actual work, and everything else is pluggable around them:
 
-1. **Bootstrap seam.** `helpers.php` defines `app()`, `event()`, `config()` and `scout_config()` only when the host does not already provide them, then binds `EngineManager` on the Illuminate container. `ScoutConfig` resolves the config root once — `SCOUT_CONFIG_KEY` → Webman plugin path → `scout` → Yii `params` → array registered with `Scout::configure()` (plain PHP) — so the same package code runs on every host. Eloquent has a `getenv('KEY') ?: 'default'` gotcha in `app.php` comments; follow it.
+1. **Bootstrap seam.** `helpers.php` defines `app()`, `event()`, `config()` and `scout_config()` only when the host does not already provide them — under ThinkPHP it skips the first three so ThinkPHP's own helpers win — then binds `EngineManager` on the Illuminate container when Illuminate is installed. `ScoutConfig` resolves the config root once — `SCOUT_CONFIG_KEY` → Webman plugin path → `scout` → Yii `params` → array registered with `Scout::configure()` (plain PHP) — so the same package code runs on every host. Eloquent has a `getenv('KEY') ?: 'default'` gotcha in `app.php` comments; follow it.
 2. **Model layer.** `use Searchable` boots three things: a global scope, a `ModelObserver`, and collection macros. The observer decides *whether* to write and delegates *how* to write; `SearchableScope` provides chunked `searchable()` / `unsearchable()` macros for imports and emits progress events.
 3. **Query + engine layer.** Every read path funnels through one `Builder`, which hands off to `EngineManager::driver()`; every engine implements the same `Engine` contract (`update` / `delete` / `search` / `paginate` / `map` / `flush` / `createIndex`), so switching engines never changes application code.
 
@@ -198,19 +198,19 @@ Runtime integration targets applications that expose Laravel’s **`config()` he
 | **Webman** | 1.x / 2.x | Default install: plugin config under `config/plugin/erikwang2013/webman-scout/`. |
 | **Laravel** | 7.x – 12.x | Copy the plugin `app.php` array into `config/scout.php` (or `config/erikwang2013.webman-scout.php`) and set `SCOUT_CONFIG_KEY` (see below). Requires **PHP 8.0+** (Laravel 7 on PHP 8 is supported in recent 7.x releases). |
 | **Hyperf** | 2.x – 3.x | Use Hyperf’s config + DI; `Hyperf\Database\Model` is Eloquent-compatible. Map Scout options into config and set `SCOUT_CONFIG_KEY` if not using the Webman plugin path. |
-| **ThinkPHP** | 6.x / 8.x | Use when the app loads **Illuminate** `config` / `app()` (e.g. hybrid setups or `illuminate/database` Eloquent models). Native `think\Model` is **not** wired to the `Searchable` trait; call engine APIs manually or use Eloquent models for indexed entities. |
+| **ThinkPHP** | 6.x / 8.x | Use when the app loads **Illuminate** (install the `illuminate/*` packages yourself — they are suggested, not auto-required, so ThinkPHP installs do not get Illuminate's global `env()` helper and `php think service:discover` keeps working). Native `think\Model` is **not** wired to the `Searchable` trait; call engine APIs manually or use Eloquent models for indexed entities. |
 | **Yii2** | 2.x | `config()` polyfill reads `Yii::$app->params['scout']`; cache/log route through `Yii::$app->cache` and `Yii::info\|warning\|error`; console bridge `yii scout/*`. |
 | **Yii3** | 3.x | Config plugin (`ScoutConfigProvider`) injects default `scout` params; PSR-16 cache + PSR-3 logger; register the Symfony commands under `yiisoft/yii-console`. |
 | **Plain PHP** | 8.0+ | No framework and no container bootstrap needed: `Scout::configure([...])` (or a path to a file returning the array) supplies the config, `helpers.php` supplies `app()` / `event()` / `config()`. Add your own Eloquent bootstrap (e.g. `Illuminate\Database\Capsule\Manager`). See [Plain PHP](#plain-php-no-framework). |
 
-Composer **requires** `illuminate/*` **^7.0 – ^13.0** and `symfony/console` **^5.4 – ^8.0** so dependency resolution matches your framework stack. `illuminate/events` is a direct requirement (the model observer and the import progress events dispatch through `Illuminate\Events\Dispatcher`).
+Composer **suggests** `illuminate/*` **^7.0 – ^13.0** (the package's own tests install them as dev dependencies) and **requires** `symfony/console` **^5.4 – ^8.0**. Laravel and Webman stacks already bring Illuminate; other hosts should install the `illuminate/bus`, `contracts`, `database`, `events`, `http`, `pagination`, `queue`, `support` packages themselves. `illuminate/events` is needed for the model observer and import progress events (`Illuminate\Events\Dispatcher`). Keeping Illuminate out of `require` is deliberate: `illuminate/support` defines a global `env()` helper that shadows ThinkPHP's own and breaks `php think service:discover` (exit 255).
 
 
 ## Requirements
 
-- PHP **^8.0**
+- PHP **^8.0** (CI tests PHP 8.0 – 8.6)
 - Eloquent models for the `Searchable` trait
-- `illuminate/bus`, `contracts`, `database`, **`events`**, `http`, `pagination`, `queue`, `support` (versions aligned with your Laravel / Hyperf / ThinkPHP stack)
+- `illuminate/bus`, `contracts`, `database`, **`events`**, `http`, `pagination`, `queue`, `support` (versions aligned with your Laravel / Hyperf / ThinkPHP stack; install them explicitly outside Laravel/Webman)
 - Optional: `illuminate/log` / `illuminate/cache` / `psr/simple-cache` / `psr/log` if you want the host logger and cache instead of the built-in `error_log()` and per-process array store
 
 
@@ -220,7 +220,7 @@ Composer **requires** `illuminate/*` **^7.0 – ^13.0** and `symfony/console` **
 composer require erikwang2013/webman-scout
 ```
 
-The Composer **autoload `files`** entry loads `helpers.php`, which defines `app()`, `event()`, `config()` (Yii2/Yii3 and plain PHP), `base_path()` and `scout_config()` when the host does not provide them, and binds `EngineManager` on the container.
+The Composer **autoload `files`** entry loads `helpers.php`, which defines `app()`, `event()`, `config()` (Yii2/Yii3 and plain PHP), `base_path()` and `scout_config()` when the host does not provide them, and binds `EngineManager` on the Illuminate container when Illuminate is installed. Under ThinkPHP the `app()` / `event()` / `config()` / `base_path()` polyfills are skipped so ThinkPHP's own helpers are used.
 
 ### Webman
 
@@ -295,8 +295,8 @@ The following sections assume `composer require erikwang2013/webman-scout` is al
 ### ThinkPHP (6.x / 8.x)
 
 1. **Scope**: the `Searchable` trait expects **Eloquent** (`Illuminate\Database\Eloquent\Model`) observers and collections. It does **not** attach to `think\Model` out of the box.
-2. **When it works**: projects that already use **`illuminate/database`** (or another stack) with real Eloquent models, **or** a bridge that exposes Laravel-style `config()` and `app()` with the Illuminate container, can follow the **Laravel** steps: Scout config file + `SCOUT_CONFIG_KEY` + `EngineManager` binding.
-3. **Pure ThinkPHP models**: index data by calling **`app(EngineManager::class)->engine()`** (or the concrete engine class) `update` / `delete` / `search` with arrays you build yourself, or maintain a thin Eloquent model mapped to the same table for search-only usage.
+2. **When it works**: projects that already use **`illuminate/database`** (or another stack) with real Eloquent models. Install the `illuminate/*` packages explicitly (they are suggested, not auto-required); `helpers.php` detects ThinkPHP and leaves `app()` / `event()` / `config()` / `base_path()` to ThinkPHP, while package internals resolve `EngineManager` through the Illuminate container.
+3. **Pure ThinkPHP models**: index data by calling **`Scout::engine($driver)`** (or the concrete engine class) `update` / `delete` / `search` with arrays you build yourself, or maintain a thin Eloquent model mapped to the same table for search-only usage.
 4. **Config**: ThinkPHP’s `config('scout.driver')` works if you define `config/scout.php` (or the version your major version uses) with the same array shape as this package’s `app.php`.
 
 ### Yii2 (2.x)
@@ -348,7 +348,7 @@ The following sections assume `composer require erikwang2013/webman-scout` is al
 
 ### Plain PHP (no framework)
 
-No framework at all — CLI scripts, cron jobs, queue workers, or a custom host. Only `illuminate/*` (installed with this package) and your own Eloquent bootstrap are needed: `helpers.php` already provides `app()`, `event()` and `config()`, so there is no container or config repository to wire up.
+No framework at all — CLI scripts, cron jobs, queue workers, or a custom host. Install the `illuminate/*` packages explicitly (they are suggested, not auto-required) plus your own Eloquent bootstrap: `helpers.php` already provides `app()`, `event()` and `config()`, so there is no container or config repository to wire up.
 
 ```php
 require __DIR__.'/vendor/autoload.php';

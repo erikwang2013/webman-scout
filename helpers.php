@@ -9,7 +9,12 @@ use Illuminate\Container\Container;
 use Illuminate\Events\Dispatcher;
 use Meilisearch\Client as MeilisearchClient;
 
-if (! function_exists('app')) {
+// ThinkPHP loads its own guarded helpers (app/event/config/base_path) when the
+// App boots, after Composer autoload files. Defining them here would shadow
+// ThinkPHP's versions and break `php think service:discover` with exit 255.
+$scoutThinkPhp = class_exists(\think\App::class);
+
+if (! $scoutThinkPhp && ! function_exists('app')) {
     /**
      * Get the available container instance.
      *
@@ -27,7 +32,7 @@ if (! function_exists('app')) {
     }
 }
 
-if (! function_exists('event')) {
+if (! $scoutThinkPhp && ! function_exists('event')) {
     /**
      * Dispatch an event and call the listeners.
      *
@@ -38,11 +43,11 @@ if (! function_exists('event')) {
      */
     function event(...$args)
     {
-        return app(Dispatcher::class)->dispatch(...$args);
+        return Container::getInstance()->make(Dispatcher::class)->dispatch(...$args);
     }
 }
 
-if (! function_exists('base_path')) {
+if (! $scoutThinkPhp && ! function_exists('base_path')) {
     /**
      * Webman / Laravel 提供 base_path()，其他宿主（Hyperf / ThinkPHP / Yii / 原生 PHP）没有，
      * 而包内 src/config/.../app.php 会用它取 XunSearch 配置目录，缺了就 fatal。
@@ -71,7 +76,7 @@ if (! function_exists('scout_config')) {
     }
 }
 
-if (! function_exists('config')) {
+if (! $scoutThinkPhp && ! function_exists('config')) {
     /**
      * Laravel-style config() polyfill for hosts without one (Yii2 / Yii3).
      *
@@ -101,21 +106,25 @@ if (! function_exists('config')) {
     }
 }
 
-if (class_exists(MeilisearchClient::class)) {
-    app()->singleton(MeilisearchClient::class, function () {
-        $c = scout_config('meilisearch', []);
+// Illuminate is optional since v2.3.6 (ThinkPHP apps must not get Illuminate's
+// global env() helper via illuminate/support). Bind only when it is installed.
+if (class_exists(Container::class)) {
+    if (class_exists(MeilisearchClient::class)) {
+        Container::getInstance()->singleton(MeilisearchClient::class, function () {
+            $c = scout_config('meilisearch', []);
 
-        return new MeilisearchClient(
-            $c['host'] ?? 'http://127.0.0.1:7700',
-            $c['key'] ?? null
-        );
+            return new MeilisearchClient(
+                $c['host'] ?? 'http://127.0.0.1:7700',
+                $c['key'] ?? null
+            );
+        });
+    }
+
+    Container::getInstance()->singleton(Dispatcher::class, function ($app) {
+        return new Dispatcher($app);
+    });
+
+    Container::getInstance()->singleton(EngineManager::class, function ($app) {
+        return new EngineManager($app);
     });
 }
-
-app()->singleton(Dispatcher::class, function ($app) {
-    return new Dispatcher($app);
-});
-
-app()->singleton(EngineManager::class, function ($app) {
-    return new EngineManager($app);
-});

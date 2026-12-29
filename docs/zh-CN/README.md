@@ -133,7 +133,7 @@ webman-scout/
 
 真正干活的是三层，其余都是围绕它们的可插拔能力：
 
-1. **接入层**：仅在宿主未提供时，`helpers.php` 定义 `app()`、`event()`、`config()`、`scout_config()`，并把 `EngineManager` 绑定到 Illuminate 容器。`ScoutConfig` 只解析一次配置根 —— `SCOUT_CONFIG_KEY` → Webman 插件路径 → `scout` → Yii `params` → 原生 PHP 用 `Scout::configure()` 注册的数组 —— 因此同一份代码可在各宿主运行。`app.php` 中统一使用 `getenv('KEY') ?: '默认值'`，不要写成双参数形式（第二参数是 `local_only` 布尔值）。
+1. **接入层**：仅在宿主未提供时，`helpers.php` 定义 `app()`、`event()`、`config()`、`scout_config()` —— ThinkPHP 下会跳过前三个，让 ThinkPHP 自己的 helper 生效 —— 并在安装了 Illuminate 时把 `EngineManager` 绑定到 Illuminate 容器。`ScoutConfig` 只解析一次配置根 —— `SCOUT_CONFIG_KEY` → Webman 插件路径 → `scout` → Yii `params` → 原生 PHP 用 `Scout::configure()` 注册的数组 —— 因此同一份代码可在各宿主运行。`app.php` 中统一使用 `getenv('KEY') ?: '默认值'`，不要写成双参数形式（第二参数是 `local_only` 布尔值）。
 2. **模型层**：`use Searchable` 会注册三样东西：全局 Scope、`ModelObserver`、集合宏。观察者只负责**判断要不要写**，具体**怎么写**交给引擎；`SearchableScope` 用 `chunkById` 提供批量导入 / 移除宏并派发进度事件。
 3. **查询与引擎层**：所有读取路径都收敛到同一个 `Builder`，再交给 `EngineManager::driver()`；每个引擎都实现同一组 `Engine` 契约（`update` / `delete` / `search` / `paginate` / `map` / `flush` / `createIndex`），因此**切换引擎不需要改动业务代码**。
 
@@ -199,19 +199,19 @@ Model::search($query, $callback)   → Builder（where / orderBy / take / 高级
 | **Webman** | 1.x / 2.x | 默认使用插件配置 `config/plugin/erikwang2013/webman-scout/`。 |
 | **Laravel** | 7.x – 12.x | 将包内 `app.php` 配置数组放到 `config/scout.php`（或自建文件名），并设置环境变量 **`SCOUT_CONFIG_KEY=scout`**。需 **PHP ≥ 8.0**（Laravel 7 请使用支持 PHP 8 的 7.x 小版本）。 |
 | **Hyperf** | 2.x – 3.x | 使用 Hyperf 配置与 DI；`Hyperf\Database\Model` 与 Eloquent 兼容。非插件路径下通过 **`SCOUT_CONFIG_KEY`** 指向你的配置根键。 |
-| **ThinkPHP** | 6.x / 8.x | 适用于已集成 **Illuminate 配置 / 容器** 或使用 **`illuminate/database` Eloquent** 的项目。原生 **`think\Model`** 未接入本包 `Searchable` trait，需自行调引擎 API 或改用 Eloquent 模型承载索引数据。 |
+| **ThinkPHP** | 6.x / 8.x | 适用于已集成 **Illuminate 配置 / 容器** 或使用 **`illuminate/database` Eloquent** 的项目（`illuminate/*` 改为建议依赖，需自行安装，避免 ThinkPHP 项目被装上 Illuminate 的全局 `env()` helper 而让 `php think service:discover` 失败）。原生 **`think\Model`** 未接入本包 `Searchable` trait，需自行调引擎 API 或改用 Eloquent 模型承载索引数据。 |
 | **Yii2** | 2.x | `config()` polyfill 读取 `Yii::$app->params['scout']`；缓存 / 日志自动走 `Yii::$app->cache` 与 `Yii::info\|warning\|error`；命令行桥 `yii scout/*`。 |
 | **Yii3** | 3.x | `ScoutConfigProvider` 注入默认 `scout` 参数；PSR-16 缓存 + PSR-3 日志；在 `yiisoft/yii-console` 注册 Symfony 命令。 |
 | **原生 PHP** | 8.0+ | 不需要框架与容器引导：`Scout::configure([...])`（或返回数组的文件路径）提供配置，`helpers.php` 提供 `app()` / `event()` / `config()`；Eloquent 自备引导（如 `Illuminate\Database\Capsule\Manager`）。见[原生 PHP（无框架）](#原生-php无框架)。 |
 
-Composer 依赖 **`illuminate/*` ^7.0–^13.0**、**`symfony/console` ^5.4–^8.0**，与上述框架的传递依赖对齐。其中 **`illuminate/events` 是直接依赖**：模型观察者与导入进度事件都通过 `Illuminate\Events\Dispatcher` 派发。
+Composer **建议**安装 **`illuminate/*` ^7.0–^13.0**（本包自身测试通过 require-dev 安装），并**要求** **`symfony/console` ^5.4–^8.0**。Laravel / Webman 栈自带 Illuminate；其他宿主请显式安装 `illuminate/bus`、`contracts`、`database`、`events`、`http`、`pagination`、`queue`、`support`。模型观察者与导入进度事件使用 `illuminate/events`（`Illuminate\Events\Dispatcher`）。不把 Illuminate 放进 `require` 是刻意为之：`illuminate/support` 会定义全局 `env()` helper，覆盖 ThinkPHP 自己的 `env()`，导致 `php think service:discover` 以 255 退出。
 
 
 ## 环境要求
 
-- PHP ^8.0
+- PHP ^8.0（CI 测试 PHP 8.0 – 8.6）
 - Eloquent 模型（使用 `Searchable` trait 时）
-- `illuminate/bus`、`contracts`、`database`、**`events`**、`http`、`pagination`、`queue`、`support`（版本随你的框架栈）
+- `illuminate/bus`、`contracts`、`database`、**`events`**、`http`、`pagination`、`queue`、`support`（版本随你的框架栈；Laravel/Webman 之外需显式安装）
 - 可选：`illuminate/log` / `illuminate/cache` / `psr/simple-cache` / `psr/log` —— 需要用宿主日志与缓存替代内置的 `error_log()` 与进程内数组缓存时安装
 
 
@@ -221,7 +221,7 @@ Composer 依赖 **`illuminate/*` ^7.0–^13.0**、**`symfony/console` ^5.4–^8.
 composer require erikwang2013/webman-scout
 ```
 
-Composer 的 **autoload `files`** 会加载 `helpers.php`：宿主没有时定义 `app()`、`event()`、`config()`（Yii2 / Yii3 / 原生 PHP）、`base_path()` 与 `scout_config()`，并把 `EngineManager` 绑定到容器。
+Composer 的 **autoload `files`** 会加载 `helpers.php`：宿主没有时定义 `app()`、`event()`、`config()`（Yii2 / Yii3 / 原生 PHP）、`base_path()` 与 `scout_config()`，并在安装了 Illuminate 时把 `EngineManager` 绑定到 Illuminate 容器。ThinkPHP 下会跳过 `app()` / `event()` / `config()` / `base_path()` 的 polyfill，改用 ThinkPHP 自己的 helper。
 
 安装后（Webman）执行插件安装，会复制配置与队列消费者：
 
@@ -297,8 +297,8 @@ Laravel / Hyperf / ThinkPHP 非插件布局：请将 `src/config/plugin/erikwang
 ### ThinkPHP（6.x / 8.x）
 
 1. **适用范围**：`Searchable` 依赖 Eloquent 的观察者、集合等，**不能**直接挂在原生 `think\Model` 上。
-2. **可用场景**：已使用 **`illuminate/database`** 与 Eloquent 模型，或中间层提供了 Laravel 风格 **`config()` + `app()` + Illuminate 容器** 时，可按 **Laravel** 小节配置 `config/scout.php`、`SCOUT_CONFIG_KEY` 与 `EngineManager`。
-3. **纯 ThinkPHP 模型**：可解析 `app(EngineManager::class)->engine()` 后对文档数组调用 `update` / `delete` / `search`；或单独建一张表/模型用 Eloquent 仅做搜索同步。
+2. **可用场景**：已使用 **`illuminate/database`** 与 Eloquent 模型的项目（请显式安装 `illuminate/*` 包，它们只是建议依赖）；`helpers.php` 检测到 ThinkPHP 时会保留 ThinkPHP 的 `app()` / `event()` / `config()` / `base_path()`，包内部通过 Illuminate 容器解析 `EngineManager`。
+3. **纯 ThinkPHP 模型**：可用 `Scout::engine($driver)`（或具体引擎类）对文档数组调用 `update` / `delete` / `search`；或单独建一张表/模型用 Eloquent 仅做搜索同步。
 4. **配置位置**：按 ThinkPHP 版本将 `scout` 数组写入 `config/scout.php` 等，并保证 `config('scout.xxx')` 可读。
 
 ### Yii2（2.x）
@@ -350,7 +350,7 @@ Laravel / Hyperf / ThinkPHP 非插件布局：请将 `src/config/plugin/erikwang
 
 ### 原生 PHP（无框架）
 
-完全不用框架 —— CLI 脚本、定时任务、队列消费者，或自建宿主。除本包自带的 `illuminate/*` 外，只需要自备 Eloquent 引导：`helpers.php` 已经提供 `app()`、`event()`、`config()`，无需再搭容器与配置仓库。
+完全不用框架 —— CLI 脚本、定时任务、队列消费者，或自建宿主。请显式安装 `illuminate/*` 包（它们只是建议依赖，不会自动安装）并自备 Eloquent 引导：`helpers.php` 已经提供 `app()`、`event()`、`config()`，无需再搭容器与配置仓库。
 
 ```php
 require __DIR__.'/vendor/autoload.php';

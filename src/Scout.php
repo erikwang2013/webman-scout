@@ -7,6 +7,7 @@
 namespace Erikwang2013\WebmanScout;
 
 use Erikwang2013\WebmanScout\Engines\Engine;
+use Illuminate\Container\Container;
 
 class Scout
 {
@@ -15,14 +16,14 @@ class Scout
      *
      * @var string
      */
-    const VERSION = '2.3.5';
+    const VERSION = '2.3.6';
 
     /**
      * Get a Scout engine instance.
      */
     public static function engine(string $engine): Engine
     {
-        return app(EngineManager::class)->engine($engine);
+        return Container::getInstance()->make(EngineManager::class)->engine($engine);
     }
 
     /**

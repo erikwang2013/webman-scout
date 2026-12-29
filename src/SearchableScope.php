@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Scope;
 use Illuminate\Events\Dispatcher;
+use Illuminate\Container\Container;
 use Erikwang2013\WebmanScout\Events\ModelsFlushed;
 use Erikwang2013\WebmanScout\Events\ModelsImported;
 
@@ -60,7 +61,7 @@ class SearchableScope implements Scope
      */
     protected static function dispatch($event): void
     {
-        app(Dispatcher::class)->dispatch($event);
+        Container::getInstance()->make(Dispatcher::class)->dispatch($event);
     }
 
     public function extend(EloquentBuilder $builder)
