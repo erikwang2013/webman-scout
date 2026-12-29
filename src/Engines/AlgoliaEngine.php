@@ -17,6 +17,8 @@ use Erikwang2013\WebmanScout\Exceptions\NotSupportedException;
  */
 abstract class AlgoliaEngine extends Engine implements UpdatesIndexSettings
 {
+    use \Erikwang2013\WebmanScout\Concerns\ValidatesFilterField;
+
     /**
      * The Algolia client.
      *
@@ -134,30 +136,66 @@ abstract class AlgoliaEngine extends Engine implements UpdatesIndexSettings
     protected function filters(Builder $builder)
     {
         $wheres = collect($builder->wheres)
-            ->map(fn ($value, $key) => $key.'='.$value)
+            ->map(function ($value, $key) {
+                $this->assertFilterField((string) $key);
+
+                return $key.'='.$this->formatFilterValue($value);
+            })
             ->values();
 
         $whereIns = collect($builder->whereIns)->map(function ($values, $key) {
+            $this->assertFilterField((string) $key);
+
             if (empty($values)) {
                 return '0=1';
             }
 
             return collect($values)
-                ->map(fn ($value) => $key.'='.$value)
+                ->map(fn ($value) => $key.'='.$this->formatFilterValue($value))
                 ->all();
         })->values();
 
         $whereNotIns = collect($builder->whereNotIns)->flatMap(function ($values, $key) {
+            $this->assertFilterField((string) $key);
+
             if (empty($values)) {
                 return [];
             }
 
             return collect($values)
-                ->map(fn ($value) => $key.'!='.$value)
+                ->map(fn ($value) => $key.'!='.$this->formatFilterValue($value))
                 ->all();
         });
 
         return $wheres->merge($whereIns)->merge($whereNotIns)->values()->all();
+    }
+
+    /**
+     * 过滤值转义：字符串加引号，数字/布尔原样，避免值里的 OR/括号改写过滤表达式。
+     *
+     * @param mixed $value
+     */
+    protected function formatFilterValue($value): string
+    {
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+
+        if ($value === null) {
+            return '';
+        }
+
+        if (is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+
+        $value = (string) $value;
+
+        if (is_numeric($value)) {
+            return $value;
+        }
+
+        return '"'.addcslashes($value, '"\\').'"';
     }
 
     /**

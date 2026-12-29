@@ -175,4 +175,35 @@ class ModelObserverTest extends TestCase
         ModelObserver::enableSyncingFor(ObserverPlainStub::class);
         $this->assertFalse(ModelObserver::syncingDisabledFor(ObserverPlainStub::class));
     }
+
+    public function testAfterCommitDefersSyncUntilTransactionCommits(): void
+    {
+        $this->setConfig(['scout' => $this->scoutConfig(['after_commit' => true])]);
+        $model = $this->mockModel();
+        $model->shouldReceive('searchIndexShouldBeUpdated')->once()->andReturn(true);
+
+        $called = false;
+        $model->shouldReceive('shouldBeSearchable')->once()->andReturn(true);
+        $model->shouldReceive('searchable')->once()->andReturnUsing(function () use (&$called) {
+            $called = true;
+        });
+
+        $connection = new class {
+            public $callback;
+
+            public function afterCommit($cb)
+            {
+                $this->callback = $cb;
+            }
+        };
+        $model->shouldReceive('getConnection')->once()->andReturn($connection);
+
+        (new ModelObserver())->saved($model);
+
+        $this->assertFalse($called, 'indexing must wait for the connection callback');
+        $this->assertNotNull($connection->callback);
+
+        ($connection->callback)();
+        $this->assertTrue($called);
+    }
 }

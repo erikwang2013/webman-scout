@@ -22,6 +22,8 @@ use Typesense\Exceptions\TypesenseClientError;
 
 class TypesenseEngine extends Engine
 {
+    use \Erikwang2013\WebmanScout\Concerns\ValidatesFilterField;
+
     /**
      * The Typesense client instance.
      *
@@ -388,17 +390,29 @@ class TypesenseEngine extends Engine
     protected function filters(Builder $builder): string
     {
         $whereFilter = collect($builder->wheres)
-            ->map(fn ($value, $key) => $this->parseWhereFilter($this->parseFilterValue($value), $key))
+            ->map(function ($value, $key) {
+                $this->assertFilterField((string) $key);
+
+                return $this->parseWhereFilter($this->parseFilterValue($value), (string) $key);
+            })
             ->values()
             ->implode(' && ');
 
         $whereInFilter = collect($builder->whereIns)
-            ->map(fn ($value, $key) => $this->parseWhereInFilter($this->parseFilterValue($value), $key))
+            ->map(function ($value, $key) {
+                $this->assertFilterField((string) $key);
+
+                return $this->parseWhereInFilter($this->parseFilterValue($value), (string) $key);
+            })
             ->values()
             ->implode(' && ');
 
         $whereNotInFilter = collect($builder->whereNotIns)
-            ->map(fn ($value, $key) => $this->parseWhereNotInFilter($this->parseFilterValue($value), $key))
+            ->map(function ($value, $key) {
+                $this->assertFilterField((string) $key);
+
+                return $this->parseWhereNotInFilter($this->parseFilterValue($value), (string) $key);
+            })
             ->values()
             ->implode(' && ');
 
@@ -485,6 +499,7 @@ class TypesenseEngine extends Engine
         $orderBy = [];
 
         foreach ($orders as $order) {
+            $this->assertFilterField((string) $order['column']);
             $orderBy[] = $order['column'].':'.$order['direction'];
         }
 

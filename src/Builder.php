@@ -649,10 +649,22 @@ class Builder
      */
     public function whereRange(string $field, array $range, bool $inclusive = true): self
     {
-        return $this->whereAdvanced($field, 'range', [
+        $value = [
             'range' => $range,
             'inclusive' => $inclusive,
-        ]);
+        ];
+
+        // 兼容 ['gte' => x, 'lte' => y]（README 写法）与位置数组 [x, y]
+        if (array_intersect_key($range, array_flip(['gte', 'gt', 'lte', 'lt'])) !== []) {
+            $value['range'] = [
+                $range['gte'] ?? $range['gt'] ?? null,
+                $range['lte'] ?? $range['lt'] ?? null,
+            ];
+            $value['inclusive_lower'] = $inclusive && ! isset($range['gt']);
+            $value['inclusive_upper'] = $inclusive && ! isset($range['lt']);
+        }
+
+        return $this->whereAdvanced($field, 'range', $value);
     }
 
     /**
@@ -675,6 +687,9 @@ class Builder
         $searchFields = $fields ?: (method_exists($this->model, 'searchableFields') ? $this->model->searchableFields() : []);
         $this->advancedWheres[] = [
             'type' => 'fulltext',
+            'field' => null,
+            'operator' => 'fulltext',
+            'value' => $query,
             'query' => $query,
             'fields' => $searchFields,
             'options' => array_merge([
@@ -791,7 +806,7 @@ class Builder
     /**
      * 执行搜索并获取原始结果
      */
-    public function raw(): array
+    public function raw()
     {
         $engine = $this->engine();
 

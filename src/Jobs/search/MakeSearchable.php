@@ -6,6 +6,7 @@
 
 namespace app\queue\redis\search;
 
+use Erikwang2013\WebmanScout\Support\QueuePayload;
 use Webman\RedisQueue\Consumer;
 
 class MakeSearchable implements Consumer
@@ -19,10 +20,7 @@ class MakeSearchable implements Consumer
     // 消费
     public function consume($models)
     {
-        $models = unserialize($models);
-        if (! $models instanceof \Illuminate\Database\Eloquent\Collection || $models->isEmpty()) {
-            throw new \RuntimeException('scout_make payload is not a serialized Eloquent collection.');
-        }
+        $models = QueuePayload::unserializeModels($models);
 
         $models = $models->first()->makeSearchableUsing($models);
         if ($models->isEmpty()) {

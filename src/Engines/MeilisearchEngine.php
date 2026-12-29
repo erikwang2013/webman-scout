@@ -19,6 +19,8 @@ use Meilisearch\Search\SearchResult;
 
 class MeilisearchEngine extends Engine implements UpdatesIndexSettings
 {
+    use \Erikwang2013\WebmanScout\Concerns\ValidatesFilterField;
+
     /**
      * The Meilisearch client.
      *
@@ -184,6 +186,8 @@ class MeilisearchEngine extends Engine implements UpdatesIndexSettings
     {
         $filters = collect($builder->wheres)
             ->map(function ($value, $key) {
+                $this->assertFilterField((string) $key);
+
                 if (is_bool($value)) {
                     return sprintf('%s=%s', $key, $value ? 'true' : 'false');
                 }
@@ -205,6 +209,7 @@ class MeilisearchEngine extends Engine implements UpdatesIndexSettings
         foreach ($whereInOperators as $property => $operator) {
             if (property_exists($builder, $property)) {
                 foreach ($builder->{$property} as $key => $values) {
+                    $this->assertFilterField((string) $key);
                     $filters->push(sprintf('%s %s [%s]', $key, $operator, collect($values)->map(function ($value) {
                         if (is_bool($value)) {
                             return sprintf('%s', $value ? 'true' : 'false');
@@ -227,7 +232,11 @@ class MeilisearchEngine extends Engine implements UpdatesIndexSettings
     protected function buildSortFromOrderByClauses(Builder $builder): array
     {
         return collect($builder->orders)
-            ->map(fn (array $order) => $order['column'].':'.$order['direction'])
+            ->map(function (array $order) {
+                $this->assertFilterField((string) $order['column']);
+
+                return $order['column'].':'.$order['direction'];
+            })
             ->toArray();
     }
 

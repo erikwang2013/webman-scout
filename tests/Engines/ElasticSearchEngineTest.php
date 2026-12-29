@@ -311,4 +311,36 @@ class ElasticSearchEngineTest extends TestCase
 
         $this->makeEngine($client, true)->update(new EloquentCollection([$model]));
     }
+
+    public function testSearchIncludesWhereInWhereNotInAndIndexOverride(): void
+    {
+        $client = Mockery::mock(ElasticClient::class);
+        $client->shouldReceive('search')->once()->with(Mockery::on(function ($params) {
+            $this->assertSame('custom_index', $params['index']);
+            $must = $params['body']['query']['bool']['must'];
+            $this->assertSame(['terms' => ['tenant_id' => [1, 2]]], $must[1]);
+            $this->assertSame(['bool' => ['must_not' => [['terms' => ['role' => ['admin']]]]]], $must[2]);
+
+            return true;
+        }))->andReturn($this->rawHits([]));
+
+        $this->makeEngine($client)->search(
+            (new Builder(new Post, 'foo'))
+                ->within('custom_index')
+                ->whereIn('tenant_id', [1, 2])
+                ->whereNotIn('role', ['admin'])
+        );
+    }
+
+    public function testBulkErrorsAreThrown(): void
+    {
+        $client = Mockery::mock(ElasticClient::class);
+        $client->shouldReceive('bulk')->once()->andReturn([
+            'errors' => true,
+            'items' => [['update' => ['_id' => 1, '_index' => 'posts', 'error' => ['type' => 'mapper_parsing_exception']]]],
+        ]);
+
+        $this->expectException(\Erikwang2013\WebmanScout\Exceptions\ScoutException::class);
+        $this->makeEngine($client)->update(new EloquentCollection([new Post(['id' => 1, 'title' => 'x'])]));
+    }
 }

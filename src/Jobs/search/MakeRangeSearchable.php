@@ -6,6 +6,8 @@
 
 namespace app\queue\redis\search;
 
+use Erikwang2013\WebmanScout\Searchable;
+use Illuminate\Database\Eloquent\Model;
 use Throwable;
 use Webman\RedisQueue\Consumer;
 use Webman\RedisQueue\Redis as QueueRedis;
@@ -32,11 +34,21 @@ class MakeRangeSearchable implements Consumer
             throw new \InvalidArgumentException('scout_make_range payload is missing model/start/end.');
         }
 
-        try {
-            $model = new $data['model']();
+        $modelClass = $data['model'];
+        if (
+            ! is_string($modelClass)
+            || ! class_exists($modelClass)
+            || ! is_subclass_of($modelClass, Model::class)
+            || ! in_array(Searchable::class, class_uses_recursive($modelClass), true)
+        ) {
+            throw new \InvalidArgumentException('scout_make_range payload model must be a searchable Eloquent model class.');
+        }
 
-            $models = $model::makeAllSearchableQuery()
-                ->whereBetween($model->getScoutKeyName(), [(int) $data['start'], (int) $data['end']])
+        try {
+            $model = new $modelClass();
+
+            $models = $model::makeAllSearchableQuery() // @phpstan-ignore staticMethod.notFound
+                ->whereBetween($model->getScoutKeyName(), [(int) $data['start'], (int) $data['end']]) // @phpstan-ignore method.notFound
                 ->get()
                 ->filter(function ($m) {
                     return $m->shouldBeSearchable();

@@ -290,12 +290,12 @@ class AdvancedTypesenseEngineTest extends TestCase
 
         $sorts = [
             ['field' => 'title', 'direction' => 'asc'],
-            ['type' => 'geo_distance', 'location' => ['lat' => 10, 'lng' => 20], 'direction' => 'desc'],
+            ['type' => 'geo_distance', 'field' => 'geo', 'location' => ['lat' => 10, 'lng' => 20], 'direction' => 'desc'],
             ['field' => '_text_match'],
             ['field' => '_vector_distance'],
         ];
 
-        $this->assertSame('title:asc,location(10,20):asc,_text_match:desc,_vector_distance:asc', $engine->buildTypesenseSortsPub($sorts));
+        $this->assertSame('title:asc,geo(10,20):desc,_text_match:desc,_vector_distance:asc', $engine->buildTypesenseSortsPub($sorts));
     }
 
     public function testAddTypesenseVectorSearchBuildsVectorQuery(): void
@@ -422,5 +422,51 @@ class AdvancedTypesenseEngineTest extends TestCase
         $client->shouldReceive('getCollections')->andReturn($collections);
 
         $this->exposedEngine($client)->updateVectors(new EloquentCollection([new Post(['id' => 1, 'title' => 'x'])]), [[0.5, 0.5]]);
+    }
+
+    public function testWhereGeoDistanceFilterBuildsGeoFilter(): void
+    {
+        $engine = $this->exposedEngine();
+
+        $builder = (new Builder(new Post, ''))->whereGeoDistance('location', 31.2, 121.4, 10);
+
+        $this->assertSame('location:(31.2, 121.4, 10 km)', $engine->buildTypesenseFiltersPub($builder));
+        $this->assertSame('31.2,121.4,10km', $engine->extractTypesenseGeoSearchPub($builder)['location_value']);
+    }
+
+    public function testRangeFilterHandlesNullBoundsAndExclusiveFlags(): void
+    {
+        $engine = $this->exposedEngine();
+
+        $this->assertSame('price:>10', $engine->buildTypesenseFilterPub([
+            'field' => 'price',
+            'operator' => 'range',
+            'value' => ['range' => [10, null], 'inclusive_lower' => false],
+        ]));
+        $this->assertSame('price:>=10 && price:<20', $engine->buildTypesenseFilterPub([
+            'field' => 'price',
+            'operator' => 'range',
+            'value' => ['range' => [10, 20], 'inclusive_lower' => true, 'inclusive_upper' => false],
+        ]));
+        $this->assertSame('', $engine->buildTypesenseFilterPub(['field' => 'price', 'operator' => 'range', 'value' => ['range' => [null, null]]]));
+    }
+
+    public function testFulltextSearchConditionSetsQueryAndQueryBy(): void
+    {
+        $engine = $this->exposedEngine();
+        $builder = (new Builder(new Post, ''))->fulltextSearch('hello', ['title', 'body']);
+
+        $params = $engine->buildTypesenseSearchParamsPub($builder);
+
+        $this->assertSame('hello', $params['q']);
+        $this->assertSame('title,body', $params['query_by']);
+        $this->assertSame('', $engine->buildTypesenseFiltersPub($builder));
+    }
+
+    public function testInvalidFilterFieldThrows(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->exposedEngine()->buildTypesenseFiltersPub((new Builder(new Post, ''))->where('bad field', 1));
     }
 }

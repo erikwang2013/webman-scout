@@ -1,8 +1,37 @@
 # webman-scout 审查报告
 
-**本轮审查 / 修复**: 2026-09-26  
-**上一轮**: 2026-08-02（见文末附录）  
-**状态**: 本轮 18 项已修复；7 项列为待决策（见「三」）
+## 2026-12-29 审查与修复（v2.3.5）
+
+**状态**: 20 项已修复（18 项行为修复，2 项按兼容性保留）；测试 498 → 531，phpstan level 4 0 错误
+
+| # | 问题 | 影响面 | 状态 |
+|---|------|--------|------|
+| 1 | `fulltextSearch()` 条件缺 `field/operator/value` | 所有高级引擎：OpenSearch warning 与垃圾查询、XunSearch TypeError、Meili/TS 无效过滤 | ✅ 补全条件形状，各引擎实现 fulltext 分支 |
+| 2 | README 的 `whereRange(['gte' => .., 'lt' => ..])` 被静默忽略 | 范围过滤失效（OpenSearch 退化为 `match_all`）；`inclusive` 无效 | ✅ Builder 归一化关联/位置两种写法，引擎支持开闭区间与单边边界 |
+| 3 | `elasticsearch` 驱动丢弃 `whereIn/whereNotIn/within()` | 过滤条件被静默忽略，可能越权 | ✅ `filters()` 支持 whereIn/whereNotIn，`within()` 生效 |
+| 4 | 默认 `opensearch` 的 `cursor()` / `lazyMap()` 恒为空 | 扁平结果结构下判空命中 0 | ✅ `AdvancedOpenSearchEngine` 覆写 lazyMap 并按命中顺序产出 |
+| 5 | XunSearch 空 `whereIn([])` 返回全部 | 空筛选返回全量 | ✅ 基础 / 高级引擎空 IN 直接返回空结果 |
+| 6 | OpenSearch / Elasticsearch 批量写入部分失败只打日志 | 索引静默缺文档 | ✅ 记录日志后抛 `ScoutException` |
+| 7 | `after_commit` 配置未接线 | 事务回滚仍写索引 | ✅ 接到 `Connection::afterCommit()`（宿主连接不支持时立即执行） |
+| 8 | `whereGeoDistance()` 在 Meili / Typesense / XunSearch 生成垃圾 | 地理过滤失效或 `Array to string` | ✅ Meili / Typesense 走地理语法，XunSearch 抛 `NotSupportedException` |
+| 9 | Typesense 地理排序忽略字段名与方向 | 排序错误或报错 | ✅ 使用真实字段名与方向 |
+| 10 | Meili `getAggregations()` 用聚合名当分面字段 | 自定义聚合名返回空 | ✅ 使用聚合配置里的字段名 |
+| 11 | XunSearch `stats` 聚合按词频统计 | 数值统计错误 | ✅ 按字段值 × 文档数加权计算 |
+| 12 | XunSearch `mapIdsFrom/keys` 取错主键 | `*_id` 排在 `id` 前时 `keys()` / 分页 total 错误 | ✅ 覆写 `mapIdsFrom/keys`，回退优先精确 `id` |
+| 13 | 配置布尔环境变量 `=false` 被当 `true` | `SCOUT_QUEUE` 等开关失效 | ✅ 统一 `filter_var(..., FILTER_VALIDATE_BOOLEAN)` |
+| 14 | 过滤器注入（Algolia 值未转义；Meili / Typesense 字段名未校验） | 用户可控筛选可改写查询语法 | ✅ 值转义加引号；字段名正则校验（`ValidatesFilterField`） |
+| 15 | 队列消费者直接 `unserialize()` / `new $class` | 共享 Redis 场景对象注入与任意类实例化 | ✅ `QueuePayload` 白名单 + 模型校验；范围任务校验 `Searchable` 模型类 |
+| 16 | XunSearch 高级缓存写入后不失效 | 更新 / 删除后 300s 内返回旧结果 | ✅ 版本号缓存键，写操作递增 |
+| 17 | `Builder::raw(): array` 在 ES 抛 TypeError | `raw()` 崩溃 | ✅ 去掉强制返回类型 |
+| 18 | `ArrayStore` / XunSearch 实例缓存无上限 | 常驻进程内存增长 | ✅ ArrayStore 条目上限与过期清理；删除未使用的 searchCache 方法 |
+| 19 | 关键路径缺测试 | 上述 bug 在 498 绿测下存在 | ✅ 531 用例（新增 33 个回归用例） |
+| 20 | 死代码与基线 | 维护成本 | ⚠️ 删除未使用的 XunSearch 搜索缓存方法；OpenSearch 基类旧路径、`syncWithSearchUsing*`、`getQueueableIds` 因兼容性保留；phpstan 基线未重生成 |
+
+---
+
+**上一轮审查 / 修复**: 2026-09-26  
+**再上一轮**: 2026-08-02（见文末附录）  
+**状态**: 上一轮 18 项已修复；7 项列为待决策（见「三」）
 
 ---
 

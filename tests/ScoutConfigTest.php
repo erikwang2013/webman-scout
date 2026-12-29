@@ -167,4 +167,28 @@ class ScoutConfigTest extends TestCase
         ScoutConfig::resetResolvedBase();
         $this->assertSame('second', ScoutConfig::baseKey());
     }
+
+    public function testShippedConfigParsesBooleanEnvValues(): void
+    {
+        putenv('SCOUT_QUEUE=false');
+        putenv('SCOUT_IDENTIFY=false');
+        putenv('XUNSEARCH_FUZZY=false');
+        putenv('XUNSEARCH_CACHE_ENABLED=false');
+        putenv('XUNSEARCH_CONFIG_PATH='.sys_get_temp_dir());
+
+        try {
+            $config = require __DIR__.'/../src/config/plugin/erikwang2013/webman-scout/app.php';
+        } finally {
+            putenv('SCOUT_QUEUE');
+            putenv('SCOUT_IDENTIFY');
+            putenv('XUNSEARCH_FUZZY');
+            putenv('XUNSEARCH_CACHE_ENABLED');
+            putenv('XUNSEARCH_CONFIG_PATH');
+        }
+
+        $this->assertFalse($config['queue']);
+        $this->assertFalse($config['identify']);
+        $this->assertFalse($config['xunsearch']['search']['fuzzy']);
+        $this->assertFalse($config['xunsearch']['cache']['enabled']);
+    }
 }

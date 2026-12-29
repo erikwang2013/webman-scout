@@ -146,7 +146,7 @@ Cross-cutting concerns stay out of that flow: commands, queue jobs, events, cont
 The six capability blocks are independent: an engine only has to implement the base contract, and the advanced builder methods degrade to `NotSupportedException` (or are ignored) where an engine cannot serve them. Practical consequences:
 
 - **Search API** mirrors Scout, so migration is mostly a `use Searchable` swap; pagination works on the engine side or falls back to the database when an engine cannot count.
-- **Advanced queries** (`whereRange`, `whereGeoDistance`, `fulltextSearch`, `vectorSearch`, `aggregate`, `facet`) are OpenSearch/Elasticsearch-first but implemented per engine where the backend supports them.
+- **Advanced queries** (`whereRange`, `whereGeoDistance`, `fulltextSearch`, `vectorSearch`, `aggregate`, `facet`) are implemented on the `opensearch` driver and the `advanced_*` variants (`advanced_meilisearch`, `advanced_typesense`, `advanced_xunsearch`). The plain `elasticsearch` driver supports `where` / `whereIn` / `whereNotIn` / `orderBy` / `within` only; unsupported advanced conditions are ignored where an engine cannot serve them (except XunSearch geo filters, which throw `NotSupportedException`).
 - **Indexing** is observer-driven and synchronous by default; enable the queue and the same calls become `scout_make` / `scout_remove` jobs. Missing `webman/redis-queue` is logged and downgraded to synchronous instead of silently dropping writes.
 
 
@@ -413,7 +413,7 @@ All Scout options are read via **`scout_config('key')`**, which respects the res
 | `queue` | Enable async indexing (Webman Redis Queue when installed) |
 | `chunk.searchable` / `chunk.unsearchable` | Chunk sizes for bulk import/remove |
 | `soft_delete` | Keep soft-deleted rows in the index |
-| `after_commit` | Defer index writes until open transactions commit (requires the host to register a database transaction manager) |
+| `after_commit` | Defer index writes until open transactions commit via the connection's `afterCommit`; hosts whose connection lacks it fall back to immediate indexing |
 
 ### OpenSearch example
 
@@ -577,12 +577,14 @@ With `queue` enabled, `searchable()` / `unsearchable()` dispatch to **Webman Red
 
 > The consumer classes live in the package at `src/Jobs/search/` but must be **copied into your project** at `app/queue/redis/search/` — their `app\queue\redis\search` namespace is project-specific and cannot be autoloaded from `vendor/`. The plugin installer does this automatically; for manual installs, copy `src/Jobs/search/MakeSearchable.php` and `RemoveFromSearch.php` into `app/queue/redis/search/`.
 
+Consumers only accept serialized Eloquent collections of models (`QueuePayload::unserializeModels()`); payloads containing any other object class are rejected before magic methods can run. `scout_make_range` additionally requires the model to be an Eloquent model using the `Searchable` trait.
+
 
 ## Builder reference (extensions)
 
 | Method | Description |
 |--------|-------------|
-| `whereRange($field, array $range, bool $inclusive = true)` | Range filter |
+| `whereRange($field, array $range, bool $inclusive = true)` | Range filter — accepts `[min, max]` or `['gte' => min, 'lte' => max]` (`gt`/`lt` for exclusive bounds) |
 | `whereGeoDistance($field, $lat, $lng, $radius)` | Geo distance |
 | `fulltextSearch($query, array $fields = [], array $options = [])` | Full-text |
 | `orderByVectorSimilarity(array $vector, ?string $vectorField = null)` | Vector sort |
@@ -613,7 +615,7 @@ php webman scout:about      # php artisan scout:about on Laravel
   \    \__/    /       |
    \__________/
 
-  Scout · webman-scout v2.3.4  sniff out your data · 嗅出你的数据
+  Scout · webman-scout v2.3.5  sniff out your data · 嗅出你的数据
 
   config root 配置根        plugin.erikwang2013.webman-scout.app
   driver 引擎               opensearch

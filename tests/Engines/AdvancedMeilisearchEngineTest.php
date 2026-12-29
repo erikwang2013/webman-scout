@@ -341,4 +341,64 @@ class AdvancedMeilisearchEngineTest extends TestCase
         $engine = $this->exposedEngine($client);
         $engine->updateVectors(new EloquentCollection([new Post(['id' => 1, 'title' => 'x'])]), [['vector' => [0.5, 0.5]]]);
     }
+
+    public function testWhereGeoDistanceFilterUsesGeoRadius(): void
+    {
+        $filter = $this->exposedEngine()->buildFiltersPub(
+            (new Builder(new Post, ''))->whereGeoDistance('location', 31.2, 121.4, 10)
+        );
+
+        $this->assertSame('_geoRadius(31.2, 121.4, 10)', $filter);
+    }
+
+    public function testRangeFilterHandlesNullBoundsAndExclusiveFlags(): void
+    {
+        $engine = $this->exposedEngine();
+
+        $this->assertSame('price > 10', $engine->buildMeilisearchFilterPub([
+            'field' => 'price',
+            'operator' => 'range',
+            'value' => ['range' => [10, null], 'inclusive_lower' => false],
+        ]));
+        $this->assertSame('price >= 10 AND price < 20', $engine->buildMeilisearchFilterPub([
+            'field' => 'price',
+            'operator' => 'range',
+            'value' => ['range' => [10, 20], 'inclusive_lower' => true, 'inclusive_upper' => false],
+        ]));
+        $this->assertSame('', $engine->buildMeilisearchFilterPub(['field' => 'price', 'operator' => 'range', 'value' => ['range' => [null, null]]]));
+    }
+
+    public function testGetAggregationsRequestsFieldNamesNotAggregationNames(): void
+    {
+        $client = Mockery::mock(MeilisearchClient::class);
+        $index = Mockery::mock(Indexes::class);
+        $client->shouldReceive('index')->with('posts')->andReturn($index);
+        $index->shouldReceive('search')->once()->with('php', Mockery::on(function ($params) {
+            $this->assertSame(['price'], $params['facets']);
+
+            return true;
+        }))->andReturn(['facetDistribution' => ['price' => []], 'totalHits' => 1]);
+
+        $builder = (new Builder(new Post, 'php'))->aggregate('price_stats', 'stats', 'price');
+        $this->exposedEngine($client)->getAggregations($builder);
+    }
+
+    public function testFulltextSearchConditionSetsSearchOnAndQuery(): void
+    {
+        $engine = $this->exposedEngine();
+        $builder = (new Builder(new Post, ''))->fulltextSearch('hello', ['title', 'body']);
+
+        $params = $engine->buildSearchParamsPub($builder);
+
+        $this->assertSame(['title', 'body'], $params['attributesToSearchOn']);
+        $this->assertSame('hello', $params['q']);
+        $this->assertSame('', $engine->buildFiltersPub($builder));
+    }
+
+    public function testInvalidFilterFieldThrows(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->exposedEngine()->buildFiltersPub((new Builder(new Post, ''))->where('bad field', 1));
+    }
 }

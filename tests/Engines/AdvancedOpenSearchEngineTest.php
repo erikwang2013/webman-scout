@@ -534,4 +534,71 @@ class AdvancedOpenSearchEngineTest extends TestCase
 
         $this->assertTrue($engine->map(new Builder($model, ''), ['total' => 0, 'hits' => []], $model)->isEmpty());
     }
+
+    public function testFulltextSearchConditionBuildsMultiMatch(): void
+    {
+        $engine = $this->exposedEngine();
+
+        $condition = $engine->buildAdvancedConditionPub([
+            'type' => 'fulltext',
+            'field' => null,
+            'operator' => 'fulltext',
+            'value' => 'hello world',
+            'fields' => ['title', 'body'],
+            'options' => ['operator' => 'and', 'fuzziness' => 'auto', 'boost' => 2.0],
+        ]);
+
+        $this->assertSame([
+            'multi_match' => [
+                'query' => 'hello world',
+                'fields' => ['title', 'body'],
+                'type' => 'best_fields',
+                'operator' => 'AND',
+                'fuzziness' => 'AUTO',
+                'boost' => 2.0,
+            ],
+        ], $condition);
+    }
+
+    public function testRangeConditionRespectsInclusiveFlagsAndNullBounds(): void
+    {
+        $engine = $this->exposedEngine();
+
+        $halfOpen = $engine->buildAdvancedConditionPub([
+            'field' => 'price',
+            'operator' => 'range',
+            'value' => ['range' => [10, null], 'inclusive' => true, 'inclusive_lower' => false, 'inclusive_upper' => true],
+            'options' => [],
+        ]);
+        $this->assertSame(['range' => ['price' => ['gt' => 10]]], $halfOpen);
+
+        $exclusive = $engine->buildAdvancedConditionPub([
+            'field' => 'price',
+            'operator' => 'range',
+            'value' => ['range' => [10, 20], 'inclusive' => false],
+            'options' => [],
+        ]);
+        $this->assertSame(['range' => ['price' => ['gt' => 10, 'lt' => 20]]], $exclusive);
+    }
+
+    public function testLazyMapUsesProcessedHitOrder(): void
+    {
+        $model = Mockery::mock(Post::class)->makePartial();
+        $model->shouldReceive('getScoutModelsByIds')->once()->andReturn(new EloquentCollection([
+            (new Post)->newFromBuilder(['id' => 1]),
+            (new Post)->newFromBuilder(['id' => 2]),
+        ]));
+
+        $engine = new AdvancedOpenSearchEngine(Mockery::mock(OpenSearchClient::class));
+        $results = [
+            'hits' => [
+                ['_id' => '2', '_score' => 1.0],
+                ['_id' => '1', '_score' => 2.0],
+            ],
+            'total' => 2,
+        ];
+
+        $this->assertSame([2, 1], $engine->lazyMap(new Builder($model, 'x'), $results, $model)->pluck('id')->all());
+        $this->assertTrue($engine->lazyMap(new Builder($model, 'x'), ['hits' => [], 'total' => 0], $model)->isEmpty());
+    }
 }

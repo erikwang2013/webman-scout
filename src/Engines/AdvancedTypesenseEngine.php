@@ -222,6 +222,21 @@ class AdvancedTypesenseEngine extends TypesenseEngine
             $params['multi_search'] = $builder->options['multi_search'];
         }
 
+        // fulltextSearch() 条件：限定 query_by，并在主查询为空时使用其查询词
+        foreach ($builder->getAdvancedWheres() as $condition) {
+            if (($condition['operator'] ?? null) !== 'fulltext') {
+                continue;
+            }
+
+            $fields = $condition['fields'] ?? [];
+            if ($fields) {
+                $params['query_by'] = implode(',', $fields);
+            }
+            if (($params['q'] ?? '') === '' || $params['q'] === '*') {
+                $params['q'] = (string) ($condition['query'] ?? $condition['value'] ?? '');
+            }
+        }
+
         return $params;
     }
 
@@ -234,6 +249,7 @@ class AdvancedTypesenseEngine extends TypesenseEngine
 
         // 基本 where 条件
         foreach ($builder->wheres as $field => $value) {
+            $this->assertFilterField((string) $field);
             if (is_array($value)) {
                 $filters[] = $field . ':[' . implode(', ', $this->formatTypesenseValues($value)) . ']';
             } else {
@@ -248,13 +264,17 @@ class AdvancedTypesenseEngine extends TypesenseEngine
 
         // whereIn 条件
         foreach ($builder->whereIns as $field => $values) {
+            $this->assertFilterField((string) $field);
             $filters[] = $field . ':[' . implode(', ', $this->formatTypesenseValues($values)) . ']';
         }
 
         // whereNotIn 条件
         foreach ($builder->whereNotIns as $field => $values) {
+            $this->assertFilterField((string) $field);
             $filters[] = $field . ':!=[' . implode(', ', $this->formatTypesenseValues($values)) . ']';
         }
+
+        $filters = array_values(array_filter($filters, static fn ($f) => $f !== ''));
 
         return implode(' && ', $filters);
     }
@@ -288,32 +308,25 @@ class AdvancedTypesenseEngine extends TypesenseEngine
      */
     protected function buildTypesenseFilter(array $condition): string
     {
-        $field = $condition['field'];
-        $operator = $condition['operator'];
-        $value = $condition['value'];
+        $operator = $condition['operator'] ?? '';
+
+        if ($operator === 'fulltext') {
+            return '';
+        }
+
+        $field = (string) ($condition['field'] ?? '');
+        $this->assertFilterField($field);
+        $value = $condition['value'] ?? null;
         $options = $condition['options'] ?? [];
 
         return match($operator) {
-            'range' => sprintf(
-                '%s:>=%s && %s:<=%s',
-                $field,
-                $this->formatTypesenseValue($value['range'][0] ?? null),
-                $field,
-                $this->formatTypesenseValue($value['range'][1] ?? null)
-            ),
-            'date_range' => sprintf(
-                '%s:>=%s && %s:<=%s',
-                $field,
-                $this->formatTypesenseValue($value['range'][0] ?? null),
-                $field,
-                $this->formatTypesenseValue($value['range'][1] ?? null)
-            ),
+            'range', 'date_range' => $this->buildTypesenseRange($field, is_array($value) ? $value : []),
             '>' => sprintf('%s:>%s', $field, $this->formatTypesenseValue($value)),
             '>=' => sprintf('%s:>=%s', $field, $this->formatTypesenseValue($value)),
             '<' => sprintf('%s:<%s', $field, $this->formatTypesenseValue($value)),
             '<=' => sprintf('%s:<=%s', $field, $this->formatTypesenseValue($value)),
             '!=' => sprintf('%s:!=%s', $field, $this->formatTypesenseValue($value)),
-            'geo_radius' => sprintf(
+            'geo_radius', 'geo_distance' => sprintf(
                 '%s:(%s, %s, %s km)',
                 $field,
                 $value['lat'],
@@ -346,6 +359,26 @@ class AdvancedTypesenseEngine extends TypesenseEngine
     }
 
     /**
+     * 构建区间筛选（支持单边边界与开闭区间）。
+     */
+    protected function buildTypesenseRange(string $field, array $value): string
+    {
+        $range = $value['range'] ?? [];
+        $lowerInclusive = $value['inclusive_lower'] ?? ($value['inclusive'] ?? true);
+        $upperInclusive = $value['inclusive_upper'] ?? ($value['inclusive'] ?? true);
+        $parts = [];
+
+        if (($range[0] ?? null) !== null) {
+            $parts[] = sprintf('%s:%s%s', $field, $lowerInclusive ? '>=' : '>', $this->formatTypesenseValue($range[0]));
+        }
+        if (($range[1] ?? null) !== null) {
+            $parts[] = sprintf('%s:%s%s', $field, $upperInclusive ? '<=' : '<', $this->formatTypesenseValue($range[1]));
+        }
+
+        return implode(' && ', $parts);
+    }
+
+    /**
      * 构建 Typesense 排序（增强版）
      */
     protected function buildTypesenseSorts(array $sorts): string
@@ -359,16 +392,20 @@ class AdvancedTypesenseEngine extends TypesenseEngine
             $options = $sort['options'] ?? [];
 
             if ($type === 'geo_distance') {
+                $geoField = $sort['field'] ?? 'location';
                 $typesenseSorts[] = sprintf(
-                    'location(%s,%s):asc',
+                    '%s(%s,%s):%s',
+                    $geoField,
                     $sort['location']['lat'] ?? 0,
-                    $sort['location']['lng'] ?? 0
+                    $sort['location']['lng'] ?? 0,
+                    $direction === 'desc' ? 'desc' : 'asc'
                 );
             } elseif ($field === '_text_match') {
                 $typesenseSorts[] = '_text_match:desc';
             } elseif ($field === '_vector_distance') {
                 $typesenseSorts[] = '_vector_distance:asc';
             } elseif ($field !== null) {
+                $this->assertFilterField((string) $field);
                 $direction = $direction === 'desc' ? ':desc' : ':asc';
                 $typesenseSorts[] = $field . $direction;
             }
@@ -433,7 +470,7 @@ class AdvancedTypesenseEngine extends TypesenseEngine
         $geoParams = [];
 
         foreach ($builder->getAdvancedWheres() as $condition) {
-            if ($condition['operator'] === 'geo_radius') {
+            if ($condition['operator'] === 'geo_radius' || $condition['operator'] === 'geo_distance') {
                 $value = $condition['value'];
                 $geoParams = array_merge($geoParams, [
                     'location_field' => $condition['field'],
