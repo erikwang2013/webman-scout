@@ -6,6 +6,7 @@ require_once __DIR__.'/../ClientStubs.php';
 
 use Erikwang2013\WebmanScout\Builder;
 use Erikwang2013\WebmanScout\Engines\OpenSearchEngine;
+use Erikwang2013\WebmanScout\Exceptions\ScoutException;
 use Erikwang2013\WebmanScout\Tests\Fixtures\Post;
 use Erikwang2013\WebmanScout\Tests\Fixtures\PostSoft;
 use Erikwang2013\WebmanScout\Tests\TestCase;
@@ -132,7 +133,7 @@ class OpenSearchEngineTest extends TestCase
         $this->assertSame([2000, 1000], $counts);
     }
 
-    public function testBulkErrorsAreHandledAndExceptionsRethrown(): void
+    public function testBulkErrorsAreLoggedAndThrown(): void
     {
         $client = Mockery::mock(OpenSearchClient::class);
         $client->shouldReceive('bulk')->once()->andReturn([
@@ -142,9 +143,13 @@ class OpenSearchEngineTest extends TestCase
             ],
         ]);
 
-        // Errors are logged (swallowed by the facade swap) but not thrown.
+        $this->expectException(ScoutException::class);
+        $this->expectExceptionMessage('1 of 1 items failed');
         $this->makeEngine($client)->update(new EloquentCollection([new Post(['id' => 1])]));
+    }
 
+    public function testBulkExceptionsAreRethrown(): void
+    {
         $failing = Mockery::mock(OpenSearchClient::class);
         $failing->shouldReceive('bulk')->once()->andThrow(new \RuntimeException('connection lost'));
 

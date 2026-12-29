@@ -6,9 +6,11 @@ require_once __DIR__.'/../ClientStubs.php';
 
 use Erikwang2013\WebmanScout\Builder;
 use Erikwang2013\WebmanScout\Engines\AdvancedXunSearchEngine;
+use Erikwang2013\WebmanScout\Exceptions\NotSupportedException;
 use Erikwang2013\WebmanScout\Tests\Fixtures\Post;
 use Erikwang2013\WebmanScout\Tests\TestCase;
 use Erikwang2013\WebmanScout\XunSearchClient;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Cache as CacheFacade;
 use Illuminate\Support\Facades\Log;
 use Mockery;
@@ -67,7 +69,8 @@ class AdvancedXunSearchEngineTest extends TestCase
     {
         $client = Mockery::mock(XunSearchClient::class);
         $client->shouldNotReceive('refresh');
-        $this->cacheStore->shouldReceive('get')->once()->with(Mockery::on(fn ($key) => str_starts_with($key, 'xunsearch_advanced:')))->andReturn(['hits' => ['cached']]);
+        $this->cacheStore->shouldReceive('get')->once()->with('xunsearch_advanced:version', 0)->andReturn(0);
+        $this->cacheStore->shouldReceive('get')->once()->with(Mockery::on(fn ($key) => str_starts_with($key, 'xunsearch_advanced:0:') && $key !== 'xunsearch_advanced:version'))->andReturn(['hits' => ['cached']]);
         $this->cacheStore->shouldReceive('put')->never();
 
         $results = $this->makeEngine($client)->advancedSearch(new Builder(new Post, 'php'));
@@ -80,9 +83,10 @@ class AdvancedXunSearchEngineTest extends TestCase
         $client = Mockery::mock(XunSearchClient::class);
         [, $search] = $this->mockXs($client);
         $this->mockSearchExpectations($search, [], 7);
-        $this->cacheStore->shouldReceive('get')->once()->andReturn(null);
+        $this->cacheStore->shouldReceive('get')->once()->with('xunsearch_advanced:version', 0)->andReturn(0);
+        $this->cacheStore->shouldReceive('get')->once()->with(Mockery::on(fn ($key) => str_starts_with($key, 'xunsearch_advanced:0:')))->andReturn(null);
         $this->cacheStore->shouldReceive('put')->once()->withArgs(function ($key, $data, $ttl) {
-            return str_starts_with($key, 'xunsearch_advanced:') && $data['total'] === 7 && $ttl === 60;
+            return str_starts_with($key, 'xunsearch_advanced:0:') && $data['total'] === 7 && $ttl === 60;
         });
 
         $builder = new Builder(new Post, 'php');
@@ -112,7 +116,8 @@ class AdvancedXunSearchEngineTest extends TestCase
         $client = Mockery::mock(XunSearchClient::class);
         [, $search] = $this->mockXs($client);
         $this->mockSearchExpectations($search, [], 2);
-        $this->cacheStore->shouldReceive('get')->once()->andReturn(null);
+        $this->cacheStore->shouldReceive('get')->once()->with('xunsearch_advanced:version', 0)->andReturn(0);
+        $this->cacheStore->shouldReceive('get')->once()->with(Mockery::on(fn ($key) => str_starts_with($key, 'xunsearch_advanced:0:')))->andReturn(null);
         $this->cacheStore->shouldReceive('put')->once();
 
         $builder = (new Builder(new Post, 'php'))->addResultProcessor(function ($results) {
@@ -133,8 +138,10 @@ class AdvancedXunSearchEngineTest extends TestCase
         $this->mockSearchExpectations($search, [], 1);
 
         $keys = [];
-        $this->cacheStore->shouldReceive('get')->times(3)->andReturnUsing(function ($key) use (&$keys) {
-            $keys[] = $key;
+        $this->cacheStore->shouldReceive('get')->times(6)->andReturnUsing(function ($key) use (&$keys) {
+            if (str_starts_with($key, 'xunsearch_advanced:0:')) {
+                $keys[] = $key;
+            }
 
             return null;
         });
@@ -155,7 +162,8 @@ class AdvancedXunSearchEngineTest extends TestCase
         $this->mockSearchExpectations($search, [], 7);
 
         $cached = null;
-        $this->cacheStore->shouldReceive('get')->twice()->andReturnUsing(function () use (&$cached) {
+        $this->cacheStore->shouldReceive('get')->with('xunsearch_advanced:version', 0)->twice()->andReturn(0);
+        $this->cacheStore->shouldReceive('get')->twice()->with(Mockery::on(fn ($key) => str_starts_with($key, 'xunsearch_advanced:0:')))->andReturnUsing(function () use (&$cached) {
             return $cached;
         });
         $this->cacheStore->shouldReceive('put')->once()->andReturnUsing(function ($key, $data) use (&$cached) {
@@ -459,7 +467,8 @@ class AdvancedXunSearchEngineTest extends TestCase
 
         $results = $this->makeEngine($client)->advancedSearch($builder);
 
-        $this->assertSame(['count' => 3, 'min' => 2, 'max' => 6, 'avg' => 4, 'sum' => 12], $results['aggregations']['price_stats']);
+        // getTerms 返回 [值 => 文档数]；统计基于值本身：10×2、20×4、30×6
+        $this->assertSame(['count' => 12, 'min' => 10.0, 'max' => 30.0, 'avg' => 280 / 12, 'sum' => 280.0], $results['aggregations']['price_stats']);
         $this->assertSame(['low' => 2], $results['aggregations']['price_range']);
     }
 
@@ -520,6 +529,9 @@ class AdvancedXunSearchEngineTest extends TestCase
         $xs->shouldReceive('getIndex')->andReturn($index);
         $index->shouldReceive('clean')->once();
         $index->shouldReceive('flushIndex')->once();
+
+        $this->cacheStore->shouldReceive('get')->once()->with('xunsearch_advanced:version', 0)->andReturn(0);
+        $this->cacheStore->shouldReceive('put')->once()->with('xunsearch_advanced:version', 1, Mockery::type('int'));
 
         $this->assertTrue($this->makeEngine($client)->rebuildIndex('posts'));
 
@@ -595,5 +607,65 @@ class AdvancedXunSearchEngineTest extends TestCase
         $this->assertSame(['php' => 5], $engine->getFacets($builder)['category']);
         $this->assertSame(['10' => 3], $engine->getAggregations($builder)['price_terms']);
         $this->assertSame([], $engine->getFacets(new Builder(new Post, '')));
+    }
+
+    public function testFulltextSearchConditionBuildsScopedQuery(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class);
+        [, $search] = $this->mockXs($client);
+        $this->mockSearchExpectations($search, [], 0);
+
+        $builder = new Builder(new Post, 'php');
+        $builder->options['cache'] = false;
+        $builder->fulltextSearch('hello world', ['title', 'body']);
+
+        $this->makeEngine($client)->advancedSearch($builder);
+
+        $search->shouldHaveReceived('setQuery')->with(Mockery::on(
+            fn ($q) => str_contains($q, 'title,body:"hello world"')
+        ));
+    }
+
+    public function testWhereGeoDistanceThrowsNotSupported(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class);
+        $this->mockXs($client);
+
+        $builder = new Builder(new Post, 'php');
+        $builder->options['cache'] = false;
+        $builder->whereGeoDistance('location', 31.2, 121.4, 10);
+
+        $this->expectException(NotSupportedException::class);
+        $this->makeEngine($client)->advancedSearch($builder);
+    }
+
+    public function testEmptyWhereInReturnsNoResultsWithoutQuerying(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class); // 无任何期望：提前返回，不调用 refresh/search
+        $builder = (new Builder(new Post, 'php'))->whereIn('id', []);
+        $builder->options['cache'] = false;
+
+        $results = $this->makeEngine($client)->advancedSearch($builder);
+
+        $this->assertSame(0, $results['total']);
+        $this->assertSame([], $results['hits']);
+    }
+
+    public function testUpdateInvalidatesSearchCacheVersion(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class);
+        $xs = Mockery::mock('XS');
+        $index = Mockery::mock('XSIndex');
+        $client->shouldReceive('task')->with('posts')->andReturn($xs);
+        $xs->shouldReceive('getIndex')->andReturn($index);
+        $index->shouldReceive('update')->once();
+        $index->shouldReceive('flushIndex')->once();
+
+        $this->cacheStore->shouldReceive('get')->once()->with('xunsearch_advanced:version', 0)->andReturn(3);
+        $this->cacheStore->shouldReceive('put')->once()->with('xunsearch_advanced:version', 4, Mockery::type('int'));
+
+        $this->makeEngine($client)->update(new EloquentCollection([
+            new Post(['id' => 1, 'title' => 'One', 'body' => 'a', 'status' => 0]),
+        ]));
     }
 }

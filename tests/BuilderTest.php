@@ -672,4 +672,36 @@ class BuilderTest extends TestCase
         $this->assertArrayHasKey('vectorSearch', $debug);
         $this->assertArrayHasKey('options', $debug);
     }
+
+    public function testWhereRangeNormalizesAssociativeKeys(): void
+    {
+        $builder = $this->makeBuilder();
+        $builder->whereRange('price', ['gte' => 100, 'lt' => 500]);
+        $builder->whereRange('age', ['gt' => 18, 'lte' => 65], false);
+
+        $wheres = $builder->getAdvancedWheres();
+        $this->assertSame([
+            'range' => [100, 500],
+            'inclusive' => true,
+            'inclusive_lower' => true,
+            'inclusive_upper' => false,
+        ], $wheres[0]['value']);
+        $this->assertSame([
+            'range' => [18, 65],
+            'inclusive' => false,
+            'inclusive_lower' => false,
+            'inclusive_upper' => false,
+        ], $wheres[1]['value']);
+    }
+
+    public function testFulltextSearchConditionHasOperatorAndValue(): void
+    {
+        $builder = $this->makeBuilder();
+        $builder->fulltextSearch('hello', ['title']);
+
+        $condition = $builder->getAdvancedWheres()[0];
+        $this->assertSame('fulltext', $condition['operator']);
+        $this->assertSame('hello', $condition['value']);
+        $this->assertNull($condition['field']);
+    }
 }

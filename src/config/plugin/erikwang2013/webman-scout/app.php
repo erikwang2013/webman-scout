@@ -47,7 +47,7 @@ return [
     |
     */
 
-    'queue' => getenv('SCOUT_QUEUE') ?: false,
+    'queue' => filter_var(getenv('SCOUT_QUEUE') ?: false, FILTER_VALIDATE_BOOLEAN),
 
     /*
     |--------------------------------------------------------------------------
@@ -104,7 +104,7 @@ return [
     |
     */
 
-    'identify' => getenv('SCOUT_IDENTIFY') ?: false,
+    'identify' => filter_var(getenv('SCOUT_IDENTIFY') ?: false, FILTER_VALIDATE_BOOLEAN),
 
     /*
     |--------------------------------------------------------------------------
@@ -140,15 +140,15 @@ return [
         
         // 搜索选项
         'search' => [
-            'fuzzy' => getenv('XUNSEARCH_FUZZY') ?: true,
-            'auto_synonym' => getenv('XUNSEARCH_AUTO_SYNONYM') ?: true,
-            'auto_flush' => getenv('XUNSEARCH_AUTO_FLUSH') ?: true,
+            'fuzzy' => filter_var(getenv('XUNSEARCH_FUZZY') ?: true, FILTER_VALIDATE_BOOLEAN),
+            'auto_synonym' => filter_var(getenv('XUNSEARCH_AUTO_SYNONYM') ?: true, FILTER_VALIDATE_BOOLEAN),
+            'auto_flush' => filter_var(getenv('XUNSEARCH_AUTO_FLUSH') ?: true, FILTER_VALIDATE_BOOLEAN),
             'batch_size' => getenv('XUNSEARCH_BATCH_SIZE') ?: 100,
         ],
-        
+
         // 缓存配置
         'cache' => [
-            'enabled' => getenv('XUNSEARCH_CACHE_ENABLED') ?: true,
+            'enabled' => filter_var(getenv('XUNSEARCH_CACHE_ENABLED') ?: true, FILTER_VALIDATE_BOOLEAN),
             'ttl' => getenv('XUNSEARCH_CACHE_TTL') ?: 300,
             'store' => getenv('XUNSEARCH_CACHE_STORE') ?: 'file',
         ],

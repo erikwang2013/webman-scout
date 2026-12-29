@@ -442,23 +442,32 @@ class XunSearchEngineTest extends TestCase
         $this->assertFalse($this->makeEngine($failing)->addSynonym('posts', 'php', 'php8'));
     }
 
-    public function testSearchCacheExpiry(): void
-    {
-        $engine = $this->makeEngine();
-
-        $engine->setSearchCache('k', 'v', 3600);
-        $this->assertSame('v', $engine->getSearchCache('k'));
-
-        $engine->setSearchCache('expired', 'v', -1);
-        $this->assertNull($engine->getSearchCache('expired'));
-        $this->assertNull($engine->getSearchCache('missing'));
-    }
-
     public function testDynamicCallsAreForwardedToClient(): void
     {
         $client = Mockery::mock(XunSearchClient::class);
         $client->shouldReceive('getSearch')->once()->with()->andReturn(Mockery::mock('XSSearch'));
 
         $this->assertInstanceOf(\XSSearch::class, $this->makeEngine($client)->getSearch());
+    }
+
+    public function testMapIdsFromHonorsKeyNameAndPrefersId(): void
+    {
+        $engine = $this->makeEngine();
+        $results = ['hits' => [['data' => ['author_id' => 7, 'id' => 42]]]];
+
+        $this->assertSame([42], $engine->mapIdsFrom($results, 'id')->all());
+        $this->assertSame([42], $engine->mapIds($results)->all());
+    }
+
+    public function testEmptyWhereInReturnsNoResults(): void
+    {
+        $client = Mockery::mock(XunSearchClient::class);
+        [, , $search] = $this->mockXs($client);
+        $search->shouldNotReceive('search');
+
+        $results = $this->makeEngine($client)->search((new Builder(new Post, 'php'))->whereIn('id', []));
+
+        $this->assertSame([], $results['hits']);
+        $this->assertSame(0, $results['total']);
     }
 }

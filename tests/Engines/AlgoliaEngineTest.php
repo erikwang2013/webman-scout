@@ -78,7 +78,7 @@ class AlgoliaEngineTest extends TestCase
 
         $filters = $this->makeEngine()->search($builder)['numericFilters'];
 
-        $this->assertSame(['status=1', ['id=1', 'id=2'], '0=1', 'tag!=x', 'tag!=y'], $filters);
+        $this->assertSame(['status=1', ['id=1', 'id=2'], '0=1', 'tag!="x"', 'tag!="y"'], $filters);
     }
 
     public function testMapIdsPlucksObjectIds(): void
@@ -164,5 +164,23 @@ class AlgoliaEngineTest extends TestCase
         $algolia->shouldReceive('ping')->once()->with()->andReturn('pong');
 
         $this->assertSame('pong', $this->makeEngine($algolia)->ping());
+    }
+
+    public function testStringFilterValuesAreQuotedAndEscaped(): void
+    {
+        $builder = (new Builder(new Post, ''))
+            ->where('category', 'books OR is_public:false')
+            ->where('note', 'say "hi"');
+
+        $filters = $this->makeEngine()->search($builder)['numericFilters'];
+
+        $this->assertSame(['category="books OR is_public:false"', 'note="say \"hi\""'], $filters);
+    }
+
+    public function testInvalidFilterFieldThrows(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->makeEngine()->search((new Builder(new Post, ''))->where('bad field', 1));
     }
 }

@@ -162,6 +162,21 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
             'showRankingScoreDetails' => $builder->options['show_ranking_score_details'] ?? false,
         ]);
 
+        // fulltextSearch() 条件：限定检索字段，并在主查询为空时使用其查询词
+        foreach ($builder->getAdvancedWheres() as $condition) {
+            if (($condition['operator'] ?? null) !== 'fulltext') {
+                continue;
+            }
+
+            $fields = $condition['fields'] ?? [];
+            if ($fields) {
+                $params['attributesToSearchOn'] = $fields;
+            }
+            if (($params['query'] ?? '') === '') {
+                $params['q'] = (string) ($condition['query'] ?? $condition['value'] ?? '');
+            }
+        }
+
         return $params;
     }
 
@@ -186,6 +201,7 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
 
         // 基本 where 条件
         foreach ($builder->wheres as $field => $value) {
+            $this->assertFilterField((string) $field);
             if (is_array($value)) {
                 $values = array_map([$this, 'quoteValue'], $value);
                 $filters[] = $field . ' IN [' . implode(', ', $values) . ']';
@@ -203,15 +219,19 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
 
         // whereIn 条件
         foreach ($builder->whereIns as $field => $values) {
+            $this->assertFilterField((string) $field);
             $values = array_map([$this, 'quoteValue'], $values);
             $filters[] = $field . ' IN [' . implode(', ', $values) . ']';
         }
 
         // whereNotIn 条件
         foreach ($builder->whereNotIns as $field => $values) {
+            $this->assertFilterField((string) $field);
             $values = array_map([$this, 'quoteValue'], $values);
             $filters[] = $field . ' NOT IN [' . implode(', ', $values) . ']';
         }
+
+        $filters = array_values(array_filter($filters, static fn ($f) => $f !== ''));
 
         return implode(' AND ', $filters);
     }
@@ -221,32 +241,25 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
      */
     protected function buildMeilisearchFilter(array $condition): string
     {
-        $field = $condition['field'];
-        $operator = $condition['operator'];
-        $value = $condition['value'];
+        $operator = $condition['operator'] ?? '';
+
+        if ($operator === 'fulltext') {
+            return '';
+        }
+
+        $field = (string) ($condition['field'] ?? '');
+        $this->assertFilterField($field);
+        $value = $condition['value'] ?? null;
         $options = $condition['options'] ?? [];
 
         return match ($operator) {
-            'range' => sprintf(
-                '%s >= %s AND %s <= %s',
-                $field,
-                $this->quoteValue($value['range'][0] ?? 'null'),
-                $field,
-                $this->quoteValue($value['range'][1] ?? 'null')
-            ),
-            'date_range' => sprintf(
-                '%s >= %s AND %s <= %s',
-                $field,
-                $this->quoteValue($value['range'][0] ?? 'null'),
-                $field,
-                $this->quoteValue($value['range'][1] ?? 'null')
-            ),
+            'range', 'date_range' => $this->buildMeilisearchRange($field, is_array($value) ? $value : []),
             '>' => sprintf('%s > %s', $field, $this->quoteValue($value)),
             '>=' => sprintf('%s >= %s', $field, $this->quoteValue($value)),
             '<' => sprintf('%s < %s', $field, $this->quoteValue($value)),
             '<=' => sprintf('%s <= %s', $field, $this->quoteValue($value)),
             '!=' => is_null($value) ? $field . ' IS NOT NULL' : sprintf('%s != %s', $field, $this->quoteValue($value)),
-            'geo_radius' => sprintf(
+            'geo_distance', 'geo_radius' => sprintf(
                 '_geoRadius(%s, %s, %s)',
                 $value['lat'],
                 $value['lng'],
@@ -285,6 +298,26 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
     }
 
     /**
+     * 构建区间筛选（支持单边边界与开闭区间）。
+     */
+    protected function buildMeilisearchRange(string $field, array $value): string
+    {
+        $range = $value['range'] ?? [];
+        $lowerInclusive = $value['inclusive_lower'] ?? ($value['inclusive'] ?? true);
+        $upperInclusive = $value['inclusive_upper'] ?? ($value['inclusive'] ?? true);
+        $parts = [];
+
+        if (($range[0] ?? null) !== null) {
+            $parts[] = sprintf('%s %s %s', $field, $lowerInclusive ? '>=' : '>', $this->quoteValue($range[0]));
+        }
+        if (($range[1] ?? null) !== null) {
+            $parts[] = sprintf('%s %s %s', $field, $upperInclusive ? '<=' : '<', $this->quoteValue($range[1]));
+        }
+
+        return implode(' AND ', $parts);
+    }
+
+    /**
      * 构建 Meilisearch 排序（增强版）
      */
     protected function buildMeilisearchSorts(array $sorts): array
@@ -296,6 +329,10 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
             $type = $sort['type'] ?? null;
             $direction = $sort['direction'] ?? 'asc';
             $options = $sort['options'] ?? [];
+
+            if ($field !== null) {
+                $this->assertFilterField((string) $field);
+            }
 
             if ($type === 'geo_distance') {
                 $direction = $direction === 'desc' ? 'desc' : 'asc';
@@ -422,8 +459,14 @@ class AdvancedMeilisearchEngine extends MeilisearchEngine
 
         $searchParams = $this->buildSearchParams($builder);
 
-        // 确保返回分面结果
-        $searchParams['facets'] = array_keys($builder->getAggregationConfig());
+        // facets 需要字段名（aggregate 的名字只是返回结果里的 key）
+        $facetFields = [];
+        foreach ($builder->getAggregationConfig() as $config) {
+            if (! empty($config['field'])) {
+                $facetFields[] = $config['field'];
+            }
+        }
+        $searchParams['facets'] = array_values(array_unique($facetFields));
 
         $result = $index->search($builder->query ?? '', $searchParams);
 

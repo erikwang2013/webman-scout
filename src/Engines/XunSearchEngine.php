@@ -31,11 +31,6 @@ class XunSearchEngine extends Engine
     protected int $batchSize = 100;
 
     /**
-     * 搜索结果缓存
-     */
-    protected array $searchCache = [];
-
-    /**
      * 创建新的引擎实例
      */
     public function __construct(XunSearchClient $xunsearch, bool $softDelete = false)
@@ -96,6 +91,8 @@ class XunSearchEngine extends Engine
         if (scout_config('xunsearch.search.auto_flush', true)) {
             $index->flushIndex();
         }
+
+        $this->invalidateSearchCache();
     }
 
     /**
@@ -129,6 +126,8 @@ class XunSearchEngine extends Engine
 
         // 刷新索引
         $index->flushIndex();
+
+        $this->invalidateSearchCache();
     }
 
     /**
@@ -173,6 +172,16 @@ class XunSearchEngine extends Engine
         // 自定义回调
         if ($builder->callback) {
             return call_user_func($builder->callback, $search, $builder->query, $options);
+        }
+
+        // 空 IN 条件应匹配 0 条，而不是跳过条件后返回全部
+        if ($this->hasEmptyInCondition($builder)) {
+            return [
+                'hits' => [],
+                'total' => 0,
+                'search_time' => 0.0,
+                'search_cost' => 0,
+            ];
         }
 
         // 设置查询
@@ -225,6 +234,33 @@ class XunSearchEngine extends Engine
     protected function isValidField(string $field): bool
     {
         return preg_match('/^[A-Za-z0-9_]+$/', $field) === 1;
+    }
+
+    /**
+     * 是否存在空 IN 条件（whereIn($f, []) 或 where($f, [])），应为永假。
+     */
+    protected function hasEmptyInCondition(Builder $builder): bool
+    {
+        foreach ($builder->whereIns as $values) {
+            if (empty($values)) {
+                return true;
+            }
+        }
+
+        foreach ($builder->wheres as $value) {
+            if (is_array($value) && $value === []) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 写操作后的缓存失效钩子；高级引擎覆写以递增缓存版本号。
+     */
+    protected function invalidateSearchCache(): void
+    {
     }
 
     /**
@@ -422,9 +458,13 @@ class XunSearchEngine extends Engine
                 continue;
             }
 
-            // 回退：从数据中提取主键
+            // 回退：优先精确 'id'，再找 *_id，避免 author_id 之类字段排在 id 前面时取错
+            if (array_key_exists('id', $data)) {
+                $ids[] = $data['id'];
+                continue;
+            }
             foreach ($data as $key => $value) {
-                if (strpos($key, '_id') !== false || $key === 'id') {
+                if (is_string($key) && str_ends_with($key, '_id')) {
                     $ids[] = $value;
                     break;
                 }
@@ -432,6 +472,22 @@ class XunSearchEngine extends Engine
         }
 
         return Collection::make($ids)->values();
+    }
+
+    /**
+     * 使用模型主键名取 ID（Engine 默认实现会丢掉 $key 参数）。
+     */
+    public function mapIdsFrom($results, $key)
+    {
+        return $this->mapIds($results, $key);
+    }
+
+    /**
+     * keys() 需要模型主键名，否则会走 mapIds 的启发式回退。
+     */
+    public function keys(Builder $builder)
+    {
+        return $this->mapIds($this->search($builder), $builder->model->getKeyName());
     }
 
     /**
@@ -505,7 +561,8 @@ class XunSearchEngine extends Engine
         $index = $this->getIndex($model->searchableAs());
         $index->clean();
         $index->flushIndex();
-        
+        $this->invalidateSearchCache();
+
         Log::info('XunSearch index flushed', ['index' => $model->searchableAs()]);
     }
 
@@ -535,7 +592,8 @@ class XunSearchEngine extends Engine
             $index = $this->getIndex($name);
             $index->clean();
             $index->flushIndex();
-            
+            $this->invalidateSearchCache();
+
             Log::info('XunSearch index deleted', ['index' => $name]);
         } catch (\Exception $e) {
             Log::error('Failed to delete XunSearch index', [
@@ -634,6 +692,7 @@ class XunSearchEngine extends Engine
             $xsIndex = $this->getIndex($index);
             $xsIndex->addSynonym($word, $synonym);
             $xsIndex->flushIndex();
+            $this->invalidateSearchCache();
             return true;
         } catch (\Exception $e) {
             Log::error('Failed to add synonym to XunSearch', [
@@ -643,32 +702,6 @@ class XunSearchEngine extends Engine
             ]);
             return false;
         }
-    }
-
-    /**
-     * 设置搜索缓存
-     */
-    public function setSearchCache(string $key, $data, int $ttl = 3600): void
-    {
-        $this->searchCache[$key] = [
-            'data' => $data,
-            'expire' => time() + $ttl,
-        ];
-    }
-
-    /**
-     * 获取搜索缓存
-     */
-    public function getSearchCache(string $key)
-    {
-        if (isset($this->searchCache[$key])) {
-            $cache = $this->searchCache[$key];
-            if ($cache['expire'] > time()) {
-                return $cache['data'];
-            }
-            unset($this->searchCache[$key]);
-        }
-        return null;
     }
 
     /**

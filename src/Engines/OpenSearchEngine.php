@@ -10,6 +10,7 @@ use Erikwang2013\WebmanScout\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\LazyCollection;
 use OpenSearch\Client;
+use Erikwang2013\WebmanScout\Exceptions\ScoutException;
 use Erikwang2013\WebmanScout\Support\Log;
 
 class OpenSearchEngine extends Engine
@@ -169,9 +170,16 @@ class OpenSearchEngine extends Engine
     {
         try {
             $response = $this->opensearch->bulk($params);
-            
+
             if ($response['errors'] ?? false) {
-                $this->handleBulkErrors($response);
+                $errors = $this->handleBulkErrors($response);
+                if (! empty($errors)) {
+                    throw new ScoutException(sprintf(
+                        'OpenSearch bulk operation failed: %d of %d items failed.',
+                        count($errors),
+                        count($response['items'] ?? [])
+                    ));
+                }
             }
         } catch (\Exception $e) {
             Log::error('OpenSearch bulk operation failed', [
@@ -186,19 +194,19 @@ class OpenSearchEngine extends Engine
     /**
      * 处理批量操作错误
      */
-    protected function handleBulkErrors(array $response): void
+    protected function handleBulkErrors(array $response): array
     {
         $errors = [];
 
         foreach ($response['items'] ?? [] as $item) {
             $operation = array_keys($item)[0];
             $result = $item[$operation];
-            
+
             if (isset($result['error'])) {
                 $errors[] = [
                     'operation' => $operation,
                     'id' => $result['_id'] ?? 'unknown',
-                    'error' => is_array($result['error']) 
+                    'error' => is_array($result['error'])
                         ? json_encode($result['error'])
                         : $result['error'],
                     'index' => $result['_index'] ?? 'unknown',
@@ -213,6 +221,8 @@ class OpenSearchEngine extends Engine
                 'errors' => $errors,
             ]);
         }
+
+        return $errors;
     }
 
     /**

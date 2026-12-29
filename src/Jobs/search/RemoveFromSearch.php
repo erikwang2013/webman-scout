@@ -7,9 +7,9 @@
 namespace app\queue\redis\search;
 
 
-use Webman\RedisQueue\Consumer;
-
 use Erikwang2013\WebmanScout\Jobs\RemoveableScoutCollection;
+use Erikwang2013\WebmanScout\Support\QueuePayload;
+use Webman\RedisQueue\Consumer;
 
 class RemoveFromSearch implements Consumer
 {
@@ -22,12 +22,7 @@ class RemoveFromSearch implements Consumer
     // 消费
     public function consume($models)
     {
-        $models = unserialize($models);
-        if (! $models instanceof \Illuminate\Database\Eloquent\Collection || $models->isEmpty()) {
-            throw new \RuntimeException('scout_remove payload is not a serialized Eloquent collection.');
-        }
-
-        $models = RemoveableScoutCollection::make($models);
+        $models = RemoveableScoutCollection::make(QueuePayload::unserializeModels($models));
         if ($models->isNotEmpty()) {
             $models->first()->searchableUsing()->delete($models);
         }

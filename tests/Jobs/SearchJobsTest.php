@@ -184,4 +184,55 @@ class SearchJobsTest extends TestCase
 
         (new RemoveFromSearch)->consume(serialize(new Collection()));
     }
+
+    public function testMakeSearchableRejectsNonModelObjectsInPayload(): void
+    {
+        $this->expectException(\RuntimeException::class);
+
+        (new MakeSearchable)->consume(serialize(new Collection([new \stdClass()])));
+    }
+
+    public function testRemoveFromSearchRejectsNonModelObjectsInPayload(): void
+    {
+        $this->expectException(\RuntimeException::class);
+
+        (new RemoveFromSearch)->consume(serialize(new Collection([new \stdClass()])));
+    }
+
+    public function testMakeRangeSearchableRejectsNonSearchableModelClass(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        (new MakeRangeSearchable)->consume(['model' => \stdClass::class, 'start' => 1, 'end' => 3]);
+    }
+
+    public function testMakeRangeSearchableRejectsUnknownModelClass(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        (new MakeRangeSearchable)->consume(['model' => 'App\\Does\\NotExist', 'start' => 1, 'end' => 3]);
+    }
+
+    public function testMakeSearchableDoesNotInvokeWakeupOnUntrustedObjects(): void
+    {
+        ScoutQueueWakeupProbe::$woke = false;
+        $payload = serialize(new Collection([new ScoutQueueWakeupProbe()]));
+
+        try {
+            (new MakeSearchable)->consume($payload);
+            $this->fail('Expected RuntimeException was not thrown.');
+        } catch (\RuntimeException $e) {
+            $this->assertFalse(ScoutQueueWakeupProbe::$woke, '__wakeup must not run for disallowed classes');
+        }
+    }
+}
+
+class ScoutQueueWakeupProbe
+{
+    public static $woke = false;
+
+    public function __wakeup()
+    {
+        self::$woke = true;
+    }
 }

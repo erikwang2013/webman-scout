@@ -24,6 +24,11 @@ class ArrayStore implements Store
     protected static $items = [];
 
     /**
+     * 条目上限：超过时先清过期项，再淘汰最旧的一项，避免常驻进程内存无限增长。
+     */
+    protected static int $maxItems = 1000;
+
+    /**
      * 单例：调用方每次 `Cache::store()` 都能拿到同一份数据。
      */
     protected static ?Store $instance = null;
@@ -63,6 +68,18 @@ class ArrayStore implements Store
 
     public function put($key, $value, $seconds)
     {
+        if (! array_key_exists($key, static::$items) && count(static::$items) >= static::$maxItems) {
+            $now = time();
+            foreach (static::$items as $k => [$expiresAt]) {
+                if ($expiresAt !== null && $expiresAt <= $now) {
+                    unset(static::$items[$k]);
+                }
+            }
+            while (count(static::$items) >= static::$maxItems) {
+                unset(static::$items[array_key_first(static::$items)]);
+            }
+        }
+
         static::$items[$key] = [
             is_numeric($seconds) && $seconds > 0 ? time() + (int) $seconds : null,
             $value,

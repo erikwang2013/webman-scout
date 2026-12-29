@@ -8,6 +8,7 @@ namespace Erikwang2013\WebmanScout\Engines;
 
 use Erikwang2013\WebmanScout\Builder as AdvancedScoutBuilder;
 use Erikwang2013\WebmanScout\Support\Log;
+use Illuminate\Support\LazyCollection;
 
 class AdvancedOpenSearchEngine extends OpenSearchEngine
 {
@@ -149,14 +150,14 @@ class AdvancedOpenSearchEngine extends OpenSearchEngine
     /**
      * 构建 range 条件，仅包含有效数值，避免 "false"/false 导致 query_shard_exception；无效时返回 null 以跳过该条件
      */
-    protected function buildRangeCondition(string $field, $gte, $lte, float $boost = 1.0): ?array
+    protected function buildRangeCondition(string $field, $gte, $lte, float $boost = 1.0, bool $lowerInclusive = true, bool $upperInclusive = true): ?array
     {
         $clause = [];
         if ($gte !== null && $gte !== false && $gte !== 'false' && (is_numeric($gte) || $gte instanceof \DateTimeInterface)) {
-            $clause['gte'] = is_numeric($gte) ? (strpos((string)$gte, '.') !== false ? (float)$gte : (int)$gte) : $gte->getTimestamp();
+            $clause[$lowerInclusive ? 'gte' : 'gt'] = is_numeric($gte) ? (strpos((string)$gte, '.') !== false ? (float)$gte : (int)$gte) : $gte->getTimestamp();
         }
         if ($lte !== null && $lte !== false && $lte !== 'false' && (is_numeric($lte) || $lte instanceof \DateTimeInterface)) {
-            $clause['lte'] = is_numeric($lte) ? (strpos((string)$lte, '.') !== false ? (float)$lte : (int)$lte) : $lte->getTimestamp();
+            $clause[$upperInclusive ? 'lte' : 'lt'] = is_numeric($lte) ? (strpos((string)$lte, '.') !== false ? (float)$lte : (int)$lte) : $lte->getTimestamp();
         }
         if ($clause === []) {
             return null;
@@ -214,13 +215,35 @@ class AdvancedOpenSearchEngine extends OpenSearchEngine
         $value = $condition['value'];
         $options = $condition['options'] ?? [];
 
-        return match($operator) {
-            'range' => $this->buildRangeCondition(
+        if ($operator === 'fulltext') {
+            $fields = $condition['fields'] ?? [];
+            $query = $condition['value'] ?? $condition['query'] ?? '';
+            $fuzziness = $options['fuzziness'] ?? 'AUTO';
+
+            return [
+                'multi_match' => [
+                    'query' => (string) $query,
+                    'fields' => $fields ?: ['*'],
+                    'type' => 'best_fields',
+                    'operator' => strtoupper((string) ($options['operator'] ?? 'and')),
+                    'fuzziness' => is_string($fuzziness) ? strtoupper($fuzziness) : $fuzziness,
+                    'boost' => $options['boost'] ?? 1.0,
+                ],
+            ];
+        }
+
+        if ($operator === 'range') {
+            return $this->buildRangeCondition(
                 $field,
                 $value['range'][0] ?? null,
                 $value['range'][1] ?? null,
-                $options['boost'] ?? 1.0
-            ),
+                $options['boost'] ?? 1.0,
+                $value['inclusive_lower'] ?? ($value['inclusive'] ?? true),
+                $value['inclusive_upper'] ?? ($value['inclusive'] ?? true)
+            );
+        }
+
+        return match($operator) {
             'date_range' => [
                 'range' => [
                     $field => [
@@ -945,6 +968,32 @@ class AdvancedOpenSearchEngine extends OpenSearchEngine
             return (int) $results['total'];
         }
         return parent::getTotalCount($results);
+    }
+
+    /**
+     * 懒加载映射高级搜索结果（processed 结构是扁平 hits + 顶层 total）。
+     */
+    public function lazyMap($builder, $results, $model)
+    {
+        $ids = $this->mapIds($results)->all();
+
+        if (empty($ids)) {
+            return LazyCollection::make();
+        }
+
+        return LazyCollection::make(function () use ($builder, $model, $ids) {
+            $byKey = [];
+            foreach ($model->getScoutModelsByIds($builder, $ids) as $m) { // @phpstan-ignore method.notFound
+                $byKey[(string) $m->getScoutKey()] = $m;
+            }
+
+            // 按命中顺序产出
+            foreach ($ids as $id) {
+                if (isset($byKey[(string) $id])) {
+                    yield $byKey[(string) $id];
+                }
+            }
+        });
     }
 
     /**

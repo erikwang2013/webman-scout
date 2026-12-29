@@ -7,6 +7,7 @@
 namespace Erikwang2013\WebmanScout\Engines;
 
 use Erikwang2013\WebmanScout\Builder as AdvancedScoutBuilder;
+use Erikwang2013\WebmanScout\Exceptions\NotSupportedException;
 use Erikwang2013\WebmanScout\Support\Log;
 use Erikwang2013\WebmanScout\Support\Cache;
 
@@ -26,18 +27,27 @@ class AdvancedXunSearchEngine extends XunSearchEngine
     protected string $cachePrefix = 'xunsearch_advanced:';
 
     /**
+     * 写操作递增该版本号，使旧缓存整体失效。
+     */
+    protected const CACHE_VERSION_KEY = 'xunsearch_advanced:version';
+    protected const CACHE_VERSION_TTL = 315360000; // 10 年
+
+    /**
      * 执行高级搜索
      */
     public function advancedSearch(AdvancedScoutBuilder $builder): array
     {
-        // 检查缓存
-        $cacheKey = $this->getCacheKey($builder);
         $cacheEnabled = $builder->options['cache'] ?? scout_config('xunsearch.cache.enabled', true);
         $cacheTtl = $builder->options['cache_ttl'] ?? scout_config('xunsearch.cache.ttl', 300);
-        
-        if ($cacheEnabled && $cached = $this->getAdvancedSearchCache($cacheKey)) {
-            Log::debug('Advanced XunSearch cache hit', ['key' => $cacheKey]);
-            return $this->applyResultProcessors($cached, $builder);
+        $cacheKey = null;
+
+        // 检查缓存
+        if ($cacheEnabled) {
+            $cacheKey = $this->getCacheKey($builder);
+            if ($cached = $this->getAdvancedSearchCache($cacheKey)) {
+                Log::debug('Advanced XunSearch cache hit', ['key' => $cacheKey]);
+                return $this->applyResultProcessors($cached, $builder);
+            }
         }
 
         $result = $this->performAdvancedSearch($builder);
@@ -70,6 +80,21 @@ class AdvancedXunSearchEngine extends XunSearchEngine
     protected function performAdvancedSearch(AdvancedScoutBuilder $builder): array
     {
         $indexName = $builder->index ?: $builder->model->searchableAs();
+
+        // 空 IN 条件应匹配 0 条，而不是跳过条件后返回全部
+        if ($this->hasEmptyInCondition($builder)) {
+            return [
+                'hits' => [],
+                'total' => 0,
+                'search_time' => 0.0,
+                'search_cost' => 0,
+                'related_queries' => [],
+                'suggestions' => [],
+                'facets' => [],
+                'aggregations' => [],
+            ];
+        }
+
         $search = $this->xunsearch->refresh($indexName)->getSearch();
 
         // 构建查询
@@ -217,10 +242,18 @@ class AdvancedXunSearchEngine extends XunSearchEngine
      */
     protected function buildConditionQuery(array $condition): string
     {
-        $field = $condition['field'];
-        $operator = $condition['operator'];
-        $value = $condition['value'];
+        $operator = $condition['operator'] ?? '';
         $options = $condition['options'] ?? [];
+
+        if ($operator === 'fulltext') {
+            $query = addcslashes((string) ($condition['query'] ?? $condition['value'] ?? ''), '"\\');
+            $fields = $condition['fields'] ?? [];
+
+            return $fields ? implode(',', $fields) . ':"' . $query . '"' : '"' . $query . '"';
+        }
+
+        $field = (string) ($condition['field'] ?? '');
+        $value = $condition['value'] ?? null;
 
         if (! $this->isValidField($field)) {
             Log::warning('Invalid field name in XunSearch condition', ['field' => $field]);
@@ -230,6 +263,10 @@ class AdvancedXunSearchEngine extends XunSearchEngine
         // 检查是否有自定义处理器
         if (isset($this->conditionHandlers[$operator])) {
             return $this->conditionHandlers[$operator]($field, $value, $options);
+        }
+
+        if ($operator === 'geo_distance' || $operator === 'geo_radius' || $operator === 'geo_bounding_box' || $operator === 'geo_polygon') {
+            throw new NotSupportedException('XunSearch does not support geo filters.');
         }
 
         return match($operator) {
@@ -543,30 +580,43 @@ class AdvancedXunSearchEngine extends XunSearchEngine
      */
     protected function calculateStats(\XSSearch $search, string $field): array
     {
+        $empty = ['count' => 0, 'min' => 0, 'max' => 0, 'avg' => 0, 'sum' => 0];
+
         try {
+            // getTerms 返回 [字段值 => 文档数]；统计应基于字段值本身，而非文档数
             $terms = $search->getTerms($field, 1000);
-            
-            if (empty($terms)) {
-                return ['count' => 0, 'min' => 0, 'max' => 0, 'avg' => 0, 'sum' => 0];
+
+            $count = 0;
+            $sum = 0.0;
+            $min = null;
+            $max = null;
+
+            foreach ($terms as $value => $freq) {
+                if (! is_numeric($value) || (int) $freq <= 0) {
+                    continue;
+                }
+                $number = (float) $value;
+                $freq = (int) $freq;
+                $count += $freq;
+                $sum += $number * $freq;
+                $min = $min === null ? $number : min($min, $number);
+                $max = $max === null ? $number : max($max, $number);
             }
-            
-            $values = array_values($terms);
-            $count = count($values);
-            $sum = array_sum($values);
-            $min = min($values);
-            $max = max($values);
-            $avg = $count > 0 ? $sum / $count : 0;
-            
+
+            if ($count === 0) {
+                return $empty;
+            }
+
             return [
                 'count' => $count,
                 'min' => $min,
                 'max' => $max,
-                'avg' => $avg,
+                'avg' => $sum / $count,
                 'sum' => $sum,
             ];
         } catch (\Exception $e) {
             Log::warning("Failed to calculate stats for field {$field}", ['error' => $e->getMessage()]);
-            return ['count' => 0, 'min' => 0, 'max' => 0, 'avg' => 0, 'sum' => 0];
+            return $empty;
         }
     }
 
@@ -617,7 +667,7 @@ class AdvancedXunSearchEngine extends XunSearchEngine
         if (method_exists($builder, 'getAdvancedWheres')) {
             $params['advanced_wheres'] = $builder->getAdvancedWheres();
         }
-        
+
         if (method_exists($builder, 'getSorts')) {
             $params['sorts'] = $builder->getSorts();
         }
@@ -630,7 +680,24 @@ class AdvancedXunSearchEngine extends XunSearchEngine
             $params['aggregations'] = $builder->getAggregationConfig();
         }
 
-        return $this->cachePrefix . md5(serialize($params));
+        $version = (int) $this->cacheStore()->get(self::CACHE_VERSION_KEY, 0);
+
+        return $this->cachePrefix . $version . ':' . md5(serialize($params));
+    }
+
+    protected function cacheStore()
+    {
+        return Cache::store(scout_config('xunsearch.cache.store', 'file'));
+    }
+
+    /**
+     * 写操作递增缓存版本号，旧缓存整体失效。
+     */
+    protected function invalidateSearchCache(): void
+    {
+        $store = $this->cacheStore();
+        $version = (int) $store->get(self::CACHE_VERSION_KEY, 0);
+        $store->put(self::CACHE_VERSION_KEY, $version + 1, self::CACHE_VERSION_TTL);
     }
 
     /**
@@ -638,8 +705,7 @@ class AdvancedXunSearchEngine extends XunSearchEngine
      */
     protected function getAdvancedSearchCache(string $key)
     {
-        $store = scout_config('xunsearch.cache.store', 'file');
-        return Cache::store($store)->get($key);
+        return $this->cacheStore()->get($key);
     }
 
     /**
@@ -647,8 +713,7 @@ class AdvancedXunSearchEngine extends XunSearchEngine
      */
     protected function setAdvancedSearchCache(string $key, array $data, int $ttl): void
     {
-        $store = scout_config('xunsearch.cache.store', 'file');
-        Cache::store($store)->put($key, $data, $ttl);
+        $this->cacheStore()->put($key, $data, $ttl);
     }
 
     /**
@@ -656,7 +721,7 @@ class AdvancedXunSearchEngine extends XunSearchEngine
      */
     public function getAggregations(AdvancedScoutBuilder $builder): array
     {
-        if (!method_exists($builder, 'getAggregationConfig')) {
+        if (!method_exists($builder, 'getAggregationConfig') || $this->hasEmptyInCondition($builder)) {
             return [];
         }
 
@@ -679,7 +744,7 @@ class AdvancedXunSearchEngine extends XunSearchEngine
      */
     public function getFacets(AdvancedScoutBuilder $builder): array
     {
-        if (!method_exists($builder, 'getFacetConfig')) {
+        if (!method_exists($builder, 'getFacetConfig') || $this->hasEmptyInCondition($builder)) {
             return [];
         }
 
@@ -793,11 +858,12 @@ class AdvancedXunSearchEngine extends XunSearchEngine
     {
         try {
             $xsIndex = $this->getIndex($index);
-            
+
             // XunSearch 没有直接的 rebuild 方法，我们可以通过清空并重新索引来实现
             $xsIndex->clean();
             $xsIndex->flushIndex();
-            
+            $this->invalidateSearchCache();
+
             Log::info('XunSearch index rebuilt', ['index' => $index]);
             
             return true;

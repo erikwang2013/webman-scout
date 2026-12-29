@@ -147,7 +147,7 @@ webman-scout/
 六块能力彼此独立：引擎只需实现基础契约，高级方法在不支持的引擎上会抛 `NotSupportedException` 或被忽略。实际使用时：
 
 - **检索 API** 与 Scout 对齐，迁移基本只需 `use Searchable`；分页优先走引擎，引擎无法计数时回退数据库 count。
-- **高级查询**（`whereRange`、`whereGeoDistance`、`fulltextSearch`、`vectorSearch`、`aggregate`、`facet`）以 OpenSearch / Elasticsearch 为第一优先，其余引擎按后端能力实现。
+- **高级查询**（`whereRange`、`whereGeoDistance`、`fulltextSearch`、`vectorSearch`、`aggregate`、`facet`）在 `opensearch` 驱动与 `advanced_*` 变体（`advanced_meilisearch`、`advanced_typesense`、`advanced_xunsearch`）上实现；普通 `elasticsearch` 驱动只支持 `where` / `whereIn` / `whereNotIn` / `orderBy` / `within`。引擎不支持的条件下会被忽略（XunSearch 的地理过滤会抛 `NotSupportedException`）。
 - **索引写入** 默认由模型观察者同步触发；开启队列后同样的调用会变成 `scout_make` / `scout_remove` 任务。未安装 `webman/redis-queue` 时会记录日志并降级为同步，而不是静默丢写。
 
 
@@ -411,7 +411,7 @@ $products = Product::search('手机')->where('status', 1)->paginate(15);
 | `queue` | 是否使用队列同步 |
 | `chunk.searchable` / `chunk.unsearchable` | 批量分块大小 |
 | `soft_delete` | 是否在索引中保留软删记录 |
-| `after_commit` | 等事务提交后再写索引（需宿主注册数据库事务管理器） |
+| `after_commit` | 通过数据库连接的 `afterCommit` 等事务提交后再写索引；宿主连接不支持时退回立即执行 |
 
 ### OpenSearch 配置示例
 
@@ -519,7 +519,7 @@ Product::withoutSyncingToSearch(function () {
 
 ## 高级构建（面向 OpenSearch / Elasticsearch）
 
-以下链式方法主要面向 OpenSearch / Elasticsearch 等引擎（以实际引擎支持为准）。
+以下链式方法主要面向 OpenSearch 与 `advanced_*` 引擎（以实际引擎支持为准；普通 `elasticsearch` 驱动只有基础过滤）。
 
 ```php
 Product::search('')
@@ -586,11 +586,13 @@ $builder->clearAdvancedConditions();
 
 > 消费者类位于包内 `src/Jobs/search/`，但必须**复制到你的项目** `app/queue/redis/search/` —— 其命名空间 `app\queue\redis\search` 与项目相关，无法从 `vendor/` 自动加载。插件安装器会自动完成；手工安装请复制 `src/Jobs/search/MakeSearchable.php` 与 `RemoveFromSearch.php`。
 
+消费者只接受序列化的 Eloquent 模型集合（`QueuePayload::unserializeModels()`）；payload 里出现其他对象类会在魔术方法执行前被拒绝。`scout_make_range` 还要求模型是使用 `Searchable` trait 的 Eloquent 模型。
+
 ## 构建器参考（扩展）
 
 | 方法 | 说明 |
 |------|------|
-| `whereRange($field, array $range, bool $inclusive = true)` | 范围过滤 |
+| `whereRange($field, array $range, bool $inclusive = true)` | 范围过滤 — 支持 `[min, max]` 或 `['gte' => min, 'lte' => max]`（`gt`/`lt` 表示开区间） |
 | `whereGeoDistance($field, $lat, $lng, $radius)` | 地理距离 |
 | `fulltextSearch($query, array $fields = [], array $options = [])` | 全文检索 |
 | `orderByVectorSimilarity(array $vector, ?string $vectorField = null)` | 向量排序 |
@@ -620,7 +622,7 @@ php webman scout:about      # Laravel 下为 php artisan scout:about
   \    \__/    /       |
    \__________/
 
-  Scout · webman-scout v2.3.4  sniff out your data · 嗅出你的数据
+  Scout · webman-scout v2.3.5  sniff out your data · 嗅出你的数据
 
   config root 配置根        plugin.erikwang2013.webman-scout.app
   driver 引擎               opensearch

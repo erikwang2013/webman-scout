@@ -8,6 +8,8 @@ namespace  Erikwang2013\WebmanScout\Engines;
 
 use Illuminate\Database\Eloquent\Collection;
 use  Erikwang2013\WebmanScout\Builder;
+use Erikwang2013\WebmanScout\Exceptions\ScoutException;
+use Erikwang2013\WebmanScout\Support\Log;
 use Elastic\Elasticsearch\Client as ElasticSearchClient;
 
 class ElasticSearchEngine extends Engine
@@ -128,7 +130,7 @@ class ElasticSearchEngine extends Engine
             ];
         });
 
-        $this->elasticsearch->bulk($params);
+        $this->assertBulkSucceeded($this->elasticsearch->bulk($params), 'update');
     }
 
     /**
@@ -155,7 +157,40 @@ class ElasticSearchEngine extends Engine
             ];
         });
 
-        $this->elasticsearch->bulk($params);
+        $this->assertBulkSucceeded($this->elasticsearch->bulk($params), 'delete');
+    }
+
+    /**
+     * 批量写入的部分失败不能静默吞掉：日志 + 抛异常，让调用方/队列重试。
+     *
+     * @param mixed $response
+     */
+    protected function assertBulkSucceeded($response, string $operation): void
+    {
+        if (! $response || empty($response['errors'])) {
+            return;
+        }
+
+        $failed = 0;
+        foreach ($response['items'] ?? [] as $item) {
+            foreach ($item as $result) {
+                if (isset($result['error'])) {
+                    $failed++;
+                }
+            }
+        }
+
+        Log::error('Elasticsearch bulk operation partial errors', [ // @phpstan-ignore staticMethod.notFound
+            'operation' => $operation,
+            'error_count' => $failed,
+        ]);
+
+        throw new ScoutException(sprintf(
+            'Elasticsearch bulk %s failed: %d of %d items failed.',
+            $operation,
+            $failed,
+            count($response['items'] ?? [])
+        ));
     }
 
     /**
@@ -201,7 +236,7 @@ class ElasticSearchEngine extends Engine
     protected function performSearch(Builder $builder, array $options = [])
     {
         $params = [
-            'index' => $builder->model->searchableAs(),
+            'index' => $builder->index ?: $builder->model->searchableAs(),
            // 'type' => get_class($builder->model),
             'body' => [
                 'query' => [
@@ -287,13 +322,23 @@ class ElasticSearchEngine extends Engine
      */
     protected function filters(Builder $builder)
     {
-        return collect($builder->wheres)->map(function ($value, $key) {
+        $filters = collect($builder->wheres)->map(function ($value, $key) {
             if (is_array($value)) {
                 return ['terms' => [$key => $value]];
             }
 
             return ['term' => [$key => $value]];
-        })->values()->all();
+        })->values();
+
+        foreach ($builder->whereIns as $key => $values) {
+            $filters->push(['terms' => [$key => array_values((array) $values)]]);
+        }
+
+        foreach ($builder->whereNotIns as $key => $values) {
+            $filters->push(['bool' => ['must_not' => [['terms' => [$key => array_values((array) $values)]]]]]);
+        }
+
+        return $filters->all();
     }
 
     /**

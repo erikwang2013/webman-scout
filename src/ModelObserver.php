@@ -101,15 +101,17 @@ class ModelObserver
             return;
         }
 
-        if (! $model->shouldBeSearchable()) {
-            if ($model->wasSearchableBeforeUpdate()) {
-                $model->unsearchable();
+        $this->runAfterCommit($model, function () use ($model) {
+            if (! $model->shouldBeSearchable()) {
+                if ($model->wasSearchableBeforeUpdate()) {
+                    $model->unsearchable();
+                }
+
+                return;
             }
 
-            return;
-        }
-
-        $model->searchable();
+            $model->searchable();
+        });
     }
 
     /**
@@ -129,11 +131,15 @@ class ModelObserver
         }
 
         if ($this->usingSoftDeletes && $this->usesSoftDelete($model)) {
-            $this->whileForcingUpdate(function () use ($model) {
-                $this->saved($model);
+            $this->runAfterCommit($model, function () use ($model) {
+                $this->whileForcingUpdate(function () use ($model) {
+                    $this->saved($model);
+                });
             });
         } else {
-            $model->unsearchable();
+            $this->runAfterCommit($model, function () use ($model) {
+                $model->unsearchable();
+            });
         }
     }
 
@@ -149,7 +155,9 @@ class ModelObserver
             return;
         }
 
-        $model->unsearchable();
+        $this->runAfterCommit($model, function () use ($model) {
+            $model->unsearchable();
+        });
     }
 
     /**
@@ -160,9 +168,30 @@ class ModelObserver
      */
     public function restored($model)
     {
-        $this->whileForcingUpdate(function () use ($model) {
-            $this->saved($model);
+        $this->runAfterCommit($model, function () use ($model) {
+            $this->whileForcingUpdate(function () use ($model) {
+                $this->saved($model);
+            });
         });
+    }
+
+    /**
+     * after_commit 开启时，交给数据库连接在事务提交后执行；宿主不支持时立即执行。
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  $model
+     */
+    protected function runAfterCommit($model, Closure $callback): void
+    {
+        if ($this->afterCommit && method_exists($model, 'getConnection')) { // @phpstan-ignore function.alreadyNarrowedType
+            $connection = $model->getConnection();
+            if ($connection && method_exists($connection, 'afterCommit')) { // @phpstan-ignore function.alreadyNarrowedType, booleanAnd.leftAlwaysTrue
+                $connection->afterCommit($callback);
+
+                return;
+            }
+        }
+
+        $callback();
     }
 
     /**

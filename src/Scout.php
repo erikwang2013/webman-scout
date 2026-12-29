@@ -15,7 +15,7 @@ class Scout
      *
      * @var string
      */
-    const VERSION = '2.3.4';
+    const VERSION = '2.3.5';
 
     /**
      * Get a Scout engine instance.
