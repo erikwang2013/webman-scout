@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Erikwang2013\WebmanScout\Concerns\ResolvesScoutModel;
 use Erikwang2013\WebmanScout\Contracts\UpdatesIndexSettings;
 use Erikwang2013\WebmanScout\EngineManager;
+use Illuminate\Container\Container;
 
 #[AsCommand(name: 'scout:sync-index-settings', description: 'Sync your configured index settings with your search engine (Meilisearch)')]
 class SyncIndexSettingsCommand extends Command
@@ -51,7 +52,7 @@ class SyncIndexSettingsCommand extends Command
     {
         $driver =  $input->getOption('driver') ?: scout_config('driver');
 
-        $engine = app(EngineManager::class)->engine($driver);
+        $engine = Container::getInstance()->make(EngineManager::class)->engine($driver);
 
         if (! $engine instanceof UpdatesIndexSettings) {
             $output->writeln('The "' . $driver . '" engine does not support updating index settings.');

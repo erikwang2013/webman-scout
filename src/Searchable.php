@@ -8,6 +8,7 @@ namespace Erikwang2013\WebmanScout;
 
 
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Container\Container;
 use Illuminate\Support\Collection as BaseCollection;
 use Erikwang2013\WebmanScout\Support\Log;
 use Webman\RedisQueue\Redis as QueueRedis;
@@ -200,7 +201,7 @@ trait Searchable
      */
     public static function search($query = '', $callback = null)
     {
-        return app(static::$scoutBuilder ?? Builder::class, [
+        return Container::getInstance()->make(static::$scoutBuilder ?? Builder::class, [
             'model' => new static,
             'query' => $query,
             'callback' => $callback,
@@ -448,7 +449,7 @@ trait Searchable
      */
     public function searchableUsing()
     {
-        return app(EngineManager::class)->engine();
+        return Container::getInstance()->make(EngineManager::class)->engine();
     }
 
     /**

@@ -16,6 +16,7 @@ use Erikwang2013\WebmanScout\Concerns\ResolvesScoutModel;
 use Erikwang2013\WebmanScout\Events\ModelsImported;
 use Exception;
 use Illuminate\Events\Dispatcher;
+use Illuminate\Container\Container;
 
 
 #[AsCommand(name: 'scout:import', description: 'Import the given model into the search index')]
@@ -56,7 +57,7 @@ class ImportCommand extends Command
             $class = $this->resolveModelClass((string) $input->getArgument('model'));
 
             $model = new $class;
-            $provider = app(Dispatcher::class);
+            $provider = Container::getInstance()->make(Dispatcher::class);
             $provider->listen(ModelsImported::class, function ($event) use (&$output, $class) {
                 $key = $event->models->last()->getScoutKey();
                 $output->writeln('<comment>Imported ['.$class.'] models up to ID:</comment> '.$key);

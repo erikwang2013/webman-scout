@@ -16,6 +16,10 @@
     ],
     "require": {
         "php": "^8.0",
+        "symfony/console": "^5.4|^6.0|^7.0|^8.0"
+    },
+    "require-dev": {
+        "algolia/algoliasearch-client-php": "^3.2|^4.0",
         "illuminate/bus": "^7.0|^8.0|^9.0|^10.0|^11.0|^12.0|^13.0",
         "illuminate/contracts": "^7.0|^8.0|^9.0|^10.0|^11.0|^12.0|^13.0",
         "illuminate/database": "^7.0|^8.0|^9.0|^10.0|^11.0|^12.0|^13.0",
@@ -24,10 +28,6 @@
         "illuminate/pagination": "^7.0|^8.0|^9.0|^10.0|^11.0|^12.0|^13.0",
         "illuminate/queue": "^7.0|^8.0|^9.0|^10.0|^11.0|^12.0|^13.0",
         "illuminate/support": "^7.0|^8.0|^9.0|^10.0|^11.0|^12.0|^13.0",
-        "symfony/console": "^5.4|^6.0|^7.0|^8.0"
-    },
-    "require-dev": {
-        "algolia/algoliasearch-client-php": "^3.2|^4.0",
         "meilisearch/meilisearch-php": "^1.0",
         "mockery/mockery": "^1.0",
         "orchestra/testbench": "^5.0|^6.0|^7.0|^8.0|^9.0|^10.0|^11.0",
@@ -57,6 +57,14 @@
         }
     },
     "suggest": {
+        "illuminate/bus": "Required for Scout (Eloquent/Illuminate integration, ^7.0–^13.0); Laravel/Webman/Hyperf stacks provide it. Not pulled automatically so ThinkPHP apps do not get Illuminate's global helpers (which break php think service:discover).",
+        "illuminate/contracts": "Required for Scout (Illuminate contracts, ^7.0–^13.0).",
+        "illuminate/database": "Required for Scout with Eloquent models (^7.0–^13.0).",
+        "illuminate/events": "Required for Scout model observers and import progress events (^7.0–^13.0).",
+        "illuminate/http": "Required for Scout HTTP integrations (^7.0–^13.0).",
+        "illuminate/pagination": "Required for Scout paginated results (^7.0–^13.0).",
+        "illuminate/queue": "Required for Scout queued indexing (^7.0–^13.0).",
+        "illuminate/support": "Required for Scout core helpers (^7.0–^13.0).",
         "illuminate/log": "Useful when the host has no logger: routes Support\\Log through the Illuminate Log facade instead of error_log().",
         "illuminate/cache": "Useful when the host has no cache: routes Support\\Cache through the Illuminate Cache facade instead of the per-process array store.",
         "psr/simple-cache": "Required to hand the package a PSR-16 cache via Support\\Cache::setPsr16Resolver() (Yii3 / custom hosts).",

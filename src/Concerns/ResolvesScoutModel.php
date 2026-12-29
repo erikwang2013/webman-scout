@@ -8,6 +8,7 @@ namespace Erikwang2013\WebmanScout\Concerns;
 
 use Erikwang2013\WebmanScout\Exceptions\ScoutException;
 use Illuminate\Support\Str;
+use Illuminate\Container\Container;
 
 /**
  * Webman 的 app() 多为 Illuminate\Container\Container，无 getNamespace()；
@@ -39,8 +40,8 @@ trait ResolvesScoutModel
 
     protected function appRootNamespace(): string
     {
-        $app = app();
-        if (is_object($app) && method_exists($app, 'getNamespace')) {
+        $app = Container::getInstance();
+        if (method_exists($app, 'getNamespace')) {
             return $app->getNamespace();
         }
 

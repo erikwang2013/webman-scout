@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Erikwang2013\WebmanScout\Concerns\ResolvesScoutModel;
 use Erikwang2013\WebmanScout\Contracts\UpdatesIndexSettings;
 use Erikwang2013\WebmanScout\EngineManager;
+use Illuminate\Container\Container;
 use Erikwang2013\WebmanScout\Engines\Engine;
 use Erikwang2013\WebmanScout\Exceptions\NotSupportedException;
 
@@ -54,7 +55,7 @@ class IndexCommand extends Command
      */
     public function execute(InputInterface $input, OutputInterface $output): int
     {
-        $engine = app(EngineManager::class)->engine();
+        $engine = Container::getInstance()->make(EngineManager::class)->engine();
         try {
             $options = [];
 

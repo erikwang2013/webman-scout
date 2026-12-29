@@ -14,6 +14,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Erikwang2013\WebmanScout\Concerns\ResolvesScoutModel;
 use Erikwang2013\WebmanScout\EngineManager;
+use Illuminate\Container\Container;
 
 #[AsCommand(name: 'scout:delete-index', description: 'Delete an index')]
 class DeleteIndexCommand extends Command
@@ -48,7 +49,7 @@ class DeleteIndexCommand extends Command
     {
         try {
             $name = $input->getArgument('name');
-            $manager = app(EngineManager::class);
+            $manager = Container::getInstance()->make(EngineManager::class);
             $manager->engine()->deleteIndex($name = $this->indexName($name));
 
             $output->writeln('Index "' . $name . '" deleted.');
